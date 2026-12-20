@@ -36,8 +36,15 @@ implausible short-interval displacements can reject a frame. There is no interpo
 
 [PracticeMonitor](../src/StrafeTrainer.Windows/Capture/PracticeMonitor.cs) samples only movement controls,
 only after recognition and a foreground check. The diagnostic displays snapshots, not a queued video
-stream. Focus loss pauses the run. The app cannot reliably detect in-game text entry or matchmaking;
+stream. Focus loss ends the run. The app cannot reliably detect in-game text entry or matchmaking;
 stop before chat or leaving practice. It never injects code, sends controls or inspects game memory.
+
+An optional [SessionRecorder](../src/StrafeTrainer.Core/Telemetry/SessionRecorder.cs) writes one JSON
+object per accepted capture. `Sequence` counts all attempted reads; gaps indicate rejection. `Time` is
+the WGC timestamp and `InputTime` the movement observation clock in seconds. The position, wrapped yaw,
+two original speed fields, weakest glyph match and movement flags are stored without images. Opening
+a file validates each row and its order. Scrubbing uses the captured values rather than current inputs.
+No motion is shown over a missing frame, a gap above 50 ms or horizontal displacement below two units.
 
 ## Measurements and limits
 

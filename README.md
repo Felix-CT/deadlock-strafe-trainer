@@ -4,7 +4,7 @@ A practice tool that teaches **air strafing** in Valve's *Deadlock*. A small ove
 whether you are **under-strafing (lockout)**, in the **sweet spot**, or **over-strafing**, using zone
 boundaries that change with your current speed.
 
-> **Status: practice diagnostic.** The simulator, physics model and Windows HUD reader work.
+> **Status: practice diagnostic.** The simulator, physics model, Windows HUD reader and recording review work.
 > The live angle verdict is not enabled: turning accuracy and movement constants still need calibration.
 
 ## How it works
@@ -41,14 +41,19 @@ dotnet run --project .\src\StrafeTrainer.Windows -c Release --no-build
 
 Use borderless 2560x1440 at native resolution. In Hero Testing, enable `cl_showpos 2` and close
 the console. Click **Start practice capture**, switch to Deadlock, then return to see the last run's
-accepted/rejected counts. **Stop practice capture** before chat or matchmaking. Mode 1 has the same
+accepted/rejected counts. Switching away ends the run. **Stop practice capture** before chat or matchmaking. Mode 1 has the same
 layout but reports camera position; the trainer cannot distinguish it automatically.
+
+Check **Save numeric readings and movement keys to this PC** before starting to save a local session.
+The file path appears when you return. **Review a recording** opens a frame slider with observed
+heading, horizontal speed and input angle. These are diagnostic estimates, not coaching verdicts.
 
 ## Documentation
 
 - [Air-strafe mechanics](docs/mechanics.md): the per-tick math, zone edges, sampling phase, reference values
   and the constants with their sources and confidence.
 - [Telemetry architecture and measurements](docs/architecture.md): HUD layout, accuracy limits and live checks.
+- [Practice recording and calibration](docs/calibration.md): how to record, inspect and share numeric runs.
 
 ## Roadmap
 
