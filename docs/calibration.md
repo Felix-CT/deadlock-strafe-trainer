@@ -5,7 +5,8 @@
 1. Use Hero Testing, borderless 2560x1440, a non-Celeste hero, no items or movement buffs.
    Enable `cl_showpos 2` in the console and close it. The optional `cl_showtick 1` line can stay on.
    No OBS, `cl_pdump`, external key log or additional screenshots are needed.
-2. Launch the trainer using the [build instructions](../README.md#building). Select **Save numeric
+2. Launch the trainer using the [build instructions](../README.md#building). Set the four movement
+   letters in forward, left, back, right order (for example `WASD` or `ESDF`). Select **Save numeric
    readings and movement keys to this PC** and **Start practice capture**. Switch to the game.
 3. Stand still and turn, run straight, jump and release all keys to coast. Repeat, holding just A while
    turning left, then just D while turning right. Try both gentle and fast turns. Leave a stationary
@@ -19,7 +20,7 @@
 
 Logs are opt-in, local and unencrypted under `%LOCALAPPDATA%\StrafeTrainer\Recordings`. The app shows
 the file path. Each `.session.jsonl` contains numeric HUD readings, clocks, a sequence number, match
-score and movement flags (forward 1, back 2, left 4, right 8). No names, audio, images, mouse movement
+score, input uncertainty and movement flags (forward 1, back 2, left 4, right 8). No names, audio, images, mouse movement
 or typed text are recorded. The game console and chat are not reliable focus boundaries; stop first.
 To share a run, copy just that file to the repository's ignored `media` directory and provide the hero,
 game build if available, any changed settings and the order of the maneuvers. Do not commit raw sessions.

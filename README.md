@@ -40,7 +40,8 @@ dotnet run --project .\src\StrafeTrainer.Windows -c Release --no-build
 ```
 
 Use borderless 2560x1440 at native resolution. In Hero Testing, enable `cl_showpos 2` and close
-the console. Click **Start practice capture**, switch to Deadlock, then return to see the last run's
+the console. Check the four movement letters (forward, left, back, right; default `WASD`).
+Click **Start practice capture**, switch to Deadlock, then return to see the last run's
 accepted/rejected counts. Switching away ends the run. **Stop practice capture** before chat or matchmaking. Mode 1 has the same
 layout but reports camera position; the trainer cannot distinguish it automatically.
 

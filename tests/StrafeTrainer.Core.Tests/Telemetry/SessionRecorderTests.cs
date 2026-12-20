@@ -11,7 +11,7 @@ public sealed class SessionRecorderTests : IDisposable
     [Fact]
     public void ReplayPreservesTimeKeysAndGapsAndCannotOverwrite()
     {
-        var next = _first with { Sequence = 3, Time = 10.02, Keys = MovementKeys.Right, X = 4 };
+        var next = _first with { Sequence = 3, Time = 10.02, Keys = MovementKeys.Right, X = 4, InputUncertain = true };
         using (var recorder = new SessionRecorder(_path))
         {
             recorder.Append(_first);

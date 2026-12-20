@@ -13,6 +13,7 @@ internal sealed class PracticeMonitor : IDisposable
     private readonly nint _window;
     private readonly string? _recordPath;
     private SessionRecorder? _recorder;
+    private MovementSampler? _input;
     private MovementSample? _previous;
     private volatile string? _failure;
     private volatile Snapshot _latest = new(0, 0, null, 0, MovementKeys.None, 0);
@@ -21,7 +22,7 @@ internal sealed class PracticeMonitor : IDisposable
         double Confidence, MovementKeys Keys, double InputTime);
 
     internal Snapshot Latest => _latest;
-    internal string? Failure => _failure;
+    internal string? Failure => _failure ?? _input?.Failure;
     internal bool IsForeground => GetForegroundWindow() == _window;
 
     internal PracticeMonitor(nint window, string? recordPath)
@@ -32,7 +33,11 @@ internal sealed class PracticeMonitor : IDisposable
         _capture.Frame += Read;
     }
 
-    internal void Start() => _capture.Start(_window);
+    internal void Start(string bindings)
+    {
+        _input = new MovementSampler(() => IsForeground, bindings);
+        _capture.Start(_window);
+    }
 
     internal static nint ForegroundGame()
     {
@@ -57,8 +62,9 @@ internal sealed class PracticeMonitor : IDisposable
 
     private void Read(double time, ReadOnlySpan<byte> pixels)
     {
-        if (!IsForeground || _failure is not null)
+        if (!IsForeground || Failure is not null)
         {
+            _input!.Pause();
             _previous = null;
             return;
         }
@@ -66,21 +72,17 @@ internal sealed class PracticeMonitor : IDisposable
         var last = _latest;
         if (!GlyphReader.TryRead(pixels, time, _previous, out var sample, out var confidence))
         {
+            _input!.Pause();
             _latest = new(last.Frames + 1, last.Accepted, null, 0, MovementKeys.None, 0);
             return;
         }
 
-        if (!IsForeground)
+        if (!_input!.TrySample(time, out var input))
         {
             _previous = null;
             return;
         }
 
-        static MovementKeys Held(int key, MovementKeys direction) =>
-            GetAsyncKeyState(key) < 0 ? direction : MovementKeys.None;
-        var keys = Held('W', MovementKeys.Forward) | Held('S', MovementKeys.Back)
-            | Held('A', MovementKeys.Left) | Held('D', MovementKeys.Right);
-        var inputTime = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
         if (_recordPath is not null)
         {
             try
@@ -88,7 +90,10 @@ internal sealed class PracticeMonitor : IDisposable
                 _recorder ??= new SessionRecorder(_recordPath);
                 _recorder.Append(new SessionFrame(last.Frames + 1, time, sample.Position.X, sample.Position.Y,
                     sample.Position.Z, sample.ViewYawDegrees, sample.Speed!.Value,
-                    sample.ParenthesizedSpeed!.Value, confidence, keys, inputTime));
+                    sample.ParenthesizedSpeed!.Value, confidence, input.Keys, input.Time)
+                {
+                    InputUncertain = input.Uncertain,
+                });
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
@@ -98,7 +103,7 @@ internal sealed class PracticeMonitor : IDisposable
         }
 
         _previous = sample;
-        _latest = new(last.Frames + 1, last.Accepted + 1, sample, confidence, keys, inputTime);
+        _latest = new(last.Frames + 1, last.Accepted + 1, sample, confidence, input.Keys, input.Time);
     }
 
     /// <summary>Stops capture and movement sampling.</summary>
@@ -110,6 +115,7 @@ internal sealed class PracticeMonitor : IDisposable
         }
         finally
         {
+            _input?.Dispose();
             _recorder?.Dispose();
         }
     }
@@ -119,7 +125,4 @@ internal sealed class PracticeMonitor : IDisposable
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(nint window, out uint processId);
-
-    [DllImport("user32.dll")]
-    private static extern short GetAsyncKeyState(int key);
 }
