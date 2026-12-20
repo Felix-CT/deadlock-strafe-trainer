@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Platform-independent core: strafe physics, telemetry parsing, estimation and the overlay model.
+    Must not reference Windows APIs or System.Drawing so it can be reused by a future Linux front end.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>StrafeTrainer.Core</RootNamespace>
+    <!-- Every public type and member must carry an XML doc comment. -->
+    <WarningsAsErrors>$(WarningsAsErrors);CS1591</WarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="StrafeTrainer.Core.Tests" />
+  </ItemGroup>
+
+</Project>

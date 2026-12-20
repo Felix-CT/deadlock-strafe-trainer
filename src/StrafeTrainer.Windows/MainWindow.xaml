@@ -1,0 +1,12 @@
+﻿<Window x:Class="StrafeTrainer.Windows.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Deadlock Strafe Trainer" Height="240" Width="420"
+        WindowStartupLocation="CenterScreen">
+    <Grid Margin="16">
+        <TextBlock TextWrapping="Wrap" VerticalAlignment="Center">
+            Deadlock Strafe Trainer (work in progress). Practice-only tool: it reads the
+            cl_showpos text from the game window and never touches game memory or input.
+        </TextBlock>
+    </Grid>
+</Window>
