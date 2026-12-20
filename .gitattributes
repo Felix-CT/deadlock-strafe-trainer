@@ -11,3 +11,5 @@
 *.jpg binary
 *.bmp binary
 *.ico binary
+*.gray binary
+*.mask binary

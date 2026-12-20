@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="StrafeTrainer.Core.Tests" />
+    <EmbeddedResource Include="Telemetry\Showpos1440.mask" />
   </ItemGroup>
 
 </Project>

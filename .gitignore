@@ -483,6 +483,7 @@ $RECYCLE.BIN/
 
 # --- Deadlock Strafe Trainer ---
 # Local session recordings and calibration logs (opt-in, user data)
+/media/
 recordings/
 *.session.jsonl
 # Never commit Valve game files, convar dumps or third-party transcripts
