@@ -175,8 +175,7 @@ from ~10° at 450 u/s to ~3° at 900 u/s, which sets the accuracy the telemetry 
 | Celeste | ×1.44 air control, ×1.10 air accel, ×0.75 gravity | Community | deadlock.wiki |
 | Dash-jump | ×1.3 air control, temporary | Unverified | Reported in a patch note |
 
-The calibration procedure that pins down `A`, the threshold and drag is in `docs/calibration.md` (added in a
-later milestone).
+The [calibration procedure](calibration.md) describes how to collect evidence for `A`, the threshold and drag.
 
 ### What depends on `A`
 
