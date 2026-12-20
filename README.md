@@ -38,6 +38,11 @@ Requires the .NET 10 SDK (pinned in `global.json`) on Windows 10 2004 or later.
 .\build.ps1          # Release build (warnings are errors) + unit tests
 ```
 
+## Documentation
+
+- [Air-strafe mechanics](docs/mechanics.md): the per-tick math, zone edges, sampling phase, reference values
+  and the constants with their sources and confidence.
+
 ## Roadmap
 
 1. Strafe physics model and simulator
