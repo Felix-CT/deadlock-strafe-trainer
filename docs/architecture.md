@@ -1,0 +1,63 @@
+# Practice telemetry: go for recording, not yet for live verdicts
+
+The 2560x1440 recordings support a numeric reader without `cl_pdump`. They do not provide independent
+per-tick velocity, command yaw or key timestamps. Do not treat plausible angles as calibrated feedback.
+
+## What the game displays
+
+- `cl_showpos 1` moves the reported position as the camera rotates while standing still. In mode 2 the
+  position stayed fixed at `-277.44 -3023.16 376.06` through the turn. Use **mode 2** for player motion.
+  Both have the same layout; mode selection is manual. The second angle is a yaw candidate, not proof of
+  the exact input yaw applied during a tick.
+- `vel: 0.00 (1480.14)` persisted after a fall. During the drop the first number rose from 287.91 to
+  1340.20 despite decreasing horizontal displacement per frame. This is consistent with current **3D**
+  speed and a held high value, not horizontal and vertical components. Preserve both; do not use the
+  parenthesized number for current motion or assume a particular hold interval.
+- For observed displacement `d`, estimate heading as `atan2(d.y, d.x)` and horizontal speed as
+  `currentSpeed * length(d.xy) / length(d)`. A repeated position supplies no new direction. This
+  estimates motion over an interval, not necessarily at the start of a simulation tick.
+
+## Read path
+
+[WindowCapture](../src/StrafeTrainer.Windows/Capture/WindowCapture.cs) opens a free-threaded Windows
+Graphics Capture session on the foreground Deadlock window after explicit activation. The window must
+be borderless, 2560x1440 physical pixels. A resize stops the run. Cursor capture is off; Windows retains
+control of the capture indicator. D3D11 stages just `(0,340)` through `(759,467)` inclusive, excluding
+the player name and optional RenderTime row. The byte buffer is reused on the frame thread.
+
+[GlyphReader](../src/StrafeTrainer.Core/Telemetry/GlyphReader.cs) matches a 23-pixel grid at x=2,
+starting with row initials at y=353,396,439. Numbers begin at column 6. The embedded mask is one
+23x24 row-major byte array per character in `0123456789.-()pav` order, 1 for screenshot luma >=160,
+0 otherwise. It uses the first occurrence in the mode-2 still's three rows, then the mode-1 position
+row for `5`. Only binary masks and two anonymous 760x128 grayscale test crops are in Git.
+Centered correlation suppresses changes in background brightness. The lowest matched score is a
+diagnostic, not a probability. Ambiguous cells, unexpected formats, non-increasing timestamps and
+implausible short-interval displacements can reject a frame. There is no interpolation across bad reads.
+
+[PracticeMonitor](../src/StrafeTrainer.Windows/Capture/PracticeMonitor.cs) samples only movement controls,
+only after recognition and a foreground check. The diagnostic displays snapshots, not a queued video
+stream. Focus loss pauses the run. The app cannot reliably detect in-game text entry or matchmaking;
+stop before chat or leaving practice. It never injects code, sends controls or inspects game memory.
+
+## Measurements and limits
+
+Local Release checks using the supplied full movement test, 2560x1440 at 120 fps, about 203 seconds:
+
+| Check | Observed | Interpretation |
+| --- | --- | --- |
+| FFmpeg decoded video, native grayscale crop per frame | 20,127 accepted / 24,309 decoded; 4,182 rejected (17.2%) | Acceptance is **not** OCR accuracy. The longest accepted-to-accepted gap was 450 ms. |
+| Reader only, including validation | 0.121 ms mean, 0.226 ms p95 | Excludes decoding, capture, rendering and input. |
+| Straight motion at 370.08 u/s | 216 differences, +0.028° mean error, 0.087° RMS | Compared XY heading with displayed yaw (plus 180° for back). Not a turning test. |
+| Native WGC against a controlled borderless window displaying the movement fixture | 180/180 matched position X, yaw and speed | Exercises GPU copy and readback, not Deadlock or overlay latency. |
+
+The straight windows (seconds by decoded frame index / 120) were 5.60–6.26, 8.40–8.96 (back),
+10.40–10.86, 13.00–13.80 (back), 20.25–20.58. Both adjacent accepted readings had to show 370.08,
+equal Z, displacement >=2 units and time difference <=25 ms. At about 21 s, A was lit and XY heading
+was turning left, but the uncorrected angle was near 76° while estimated horizontal speed increased.
+That conflicts with a simple 80 u/s lockout model at this speed. Do not infer cap or yaw lag from this alone.
+
+**Not established:** <=1° bias and RMS during turns at 500 u/s, <=50 ms p95 input-to-display latency,
+and actual game CPU/GPU impact. On the controlled window, WGC `SystemRelativeTime` occasionally led
+the callback's performance-counter time by about 7 ms. Keep the clocks separate; subtracting them
+directly is not an end-to-end latency measurement. Verify against synchronized game data before grading
+strafes. When the readout disappears or confidence is insufficient, no verdict should be shown.

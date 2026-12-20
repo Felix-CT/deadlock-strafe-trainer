@@ -7,8 +7,7 @@ namespace StrafeTrainer.Core.Telemetry;
 /// (for example the <c>cl_showpos</c> text).
 /// </summary>
 /// <remarks>
-/// Deadlock's exact <c>cl_showpos</c> format is not known yet: it may print velocity as a vector
-/// or only as a scalar speed, so both are optional.
+/// Deadlock reports two scalars, not vector components. Only the first follows current 3D speed.
 /// </remarks>
 /// <param name="Timestamp">Capture time in seconds on a monotonic clock.</param>
 /// <param name="Position">Reported position (player origin, or the camera in third person).</param>
@@ -20,4 +19,8 @@ public sealed record MovementSample(
     Vector3D Position,
     double ViewYawDegrees,
     Vector3D? Velocity,
-    double? Speed);
+    double? Speed)
+{
+    /// <summary>Parenthesized HUD value. It can persist after stopping; never use it as current speed.</summary>
+    public double? ParenthesizedSpeed { get; init; }
+}
