@@ -34,8 +34,14 @@ Centered correlation suppresses changes in background brightness. The lowest mat
 diagnostic, not a probability. Ambiguous cells, unexpected formats, non-increasing timestamps and
 implausible short-interval displacements can reject a frame. There is no interpolation across bad reads.
 
-[PracticeMonitor](../src/StrafeTrainer.Windows/Capture/PracticeMonitor.cs) samples only movement controls,
-only after recognition and a foreground check. The diagnostic displays snapshots, not a queued video
+[PracticeMonitor](../src/StrafeTrainer.Windows/Capture/PracticeMonitor.cs) enables just four configured
+movement letters after recognition and a foreground check. A high-resolution timer targets one poll
+per millisecond (200 waits in 200.4 ms on the test machine; scheduling varies). A rejected frame
+disables polling, as does a 50 ms capture stall. The 256-observation [timeline](../src/StrafeTrainer.Core/Input/InputTimeline.cs)
+selects the newest observation at or before the frame, no more than 10 ms old. Startup, gaps and the
+first 32 ms after a transition are marked `InputUncertain`. If history is missing, record a separate
+current observation as uncertain instead of treating it as aligned. This does not correct game-side lag.
+The diagnostic displays snapshots, not a queued video
 stream. Focus loss ends the run. The app cannot reliably detect in-game text entry or matchmaking;
 stop before chat or leaving practice. It never injects code, sends controls or inspects game memory.
 

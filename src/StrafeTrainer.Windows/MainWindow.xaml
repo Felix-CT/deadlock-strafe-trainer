@@ -22,10 +22,16 @@
               IsMoveToPointEnabled="True" ValueChanged="Scrub" AutomationProperties.Name="Replay frame"/>
       <TextBlock x:Name="Motion" TextWrapping="Wrap" Foreground="#79E1C6" Margin="0,6,0,0"/>
     </StackPanel>
+    <DockPanel Margin="0,0,0,12">
+      <TextBox x:Name="Bindings" DockPanel.Dock="Right" Width="84" Text="WASD"
+               CharacterCasing="Upper" MaxLength="4" TextAlignment="Center" Padding="4" FontFamily="Consolas"
+               AutomationProperties.Name="Movement keys, in forward left back right order"/>
+      <TextBlock Text="Movement keys: forward, left, back, right" VerticalAlignment="Center"/>
+    </DockPanel>
     <CheckBox x:Name="Record" Foreground="#F9F4E7" VerticalContentAlignment="Center"
               Content="Save numeric readings and movement keys to this PC"/>
     <TextBlock TextWrapping="Wrap" Foreground="#C8D4DE" FontSize="13" Margin="0,8,0,0"
-               Text="Reads the HUD and W/A/S/D only while Deadlock is focused. Switching away ends the run. Stop before opening chat or leaving practice."/>
+               Text="Reads the HUD and four movement keys while Deadlock is focused. Switching away ends the run. Stop before opening chat or leaving practice."/>
     <TextBox x:Name="FileLocation" Visibility="Collapsed" TextWrapping="Wrap" IsReadOnly="True"
              Background="Transparent" Foreground="#9FD3E5" BorderThickness="0" FontSize="12" Margin="0,10,0,0"/>
     <Button x:Name="Toggle" Content="Start practice capture" Click="ToggleCapture" Padding="12,10"

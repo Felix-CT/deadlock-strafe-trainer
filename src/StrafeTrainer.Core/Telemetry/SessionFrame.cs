@@ -18,6 +18,9 @@ namespace StrafeTrainer.Core.Telemetry;
 public sealed record SessionFrame(int Sequence, double Time, double X, double Y, double Z, double Yaw,
     double Speed, double HeldSpeed, double Confidence, MovementKeys Keys, double InputTime)
 {
+    /// <summary>Input timing was unstable or no aligned historical observation was available.</summary>
+    public bool InputUncertain { get; init; }
+
     /// <summary>Reconstructs the captured scalar reading without inventing a velocity vector.</summary>
     public MovementSample ToSample() => new(Time, new Vector3D(X, Y, Z), Yaw, null, Speed)
     {

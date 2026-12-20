@@ -1,4 +1,5 @@
-﻿using System.IO;
+﻿using System.ComponentModel;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
@@ -44,6 +45,13 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (Bindings.Text.Length != 4 || !Bindings.Text.All(char.IsAsciiLetterUpper)
+            || Bindings.Text.Distinct().Count() != 4)
+        {
+            Status.Text = "Enter four different letters in forward, left, back, right order.";
+            return;
+        }
+
         _recordPath = null;
         if (Record.IsChecked == true)
         {
@@ -59,7 +67,7 @@ public partial class MainWindow : Window
             }
         }
 
-        Record.IsEnabled = Open.IsEnabled = false;
+        Bindings.IsEnabled = Record.IsEnabled = Open.IsEnabled = false;
         ReplayPanel.Visibility = FileLocation.Visibility = Visibility.Collapsed;
         _replay = [];
         Counts.Text = "No frames captured";
@@ -82,10 +90,10 @@ public partial class MainWindow : Window
             _monitor = new PracticeMonitor(game, _recordPath);
             try
             {
-                _monitor.Start();
+                _monitor.Start(Bindings.Text);
             }
             catch (Exception ex) when (ex is NotSupportedException or COMException or UnauthorizedAccessException
-                or SharpGen.Runtime.SharpGenException or ArgumentException or InvalidOperationException)
+                or SharpGen.Runtime.SharpGenException or ArgumentException or InvalidOperationException or Win32Exception)
             {
                 Stop($"Capture failed: {ex.Message}");
                 return;
@@ -123,7 +131,7 @@ public partial class MainWindow : Window
         _timer.Stop();
         var monitor = _monitor;
         _monitor = null;
-        Record.IsEnabled = Open.IsEnabled = true;
+        Bindings.IsEnabled = Record.IsEnabled = Open.IsEnabled = true;
         Toggle.Content = "Start practice capture";
         try
         {
@@ -212,8 +220,11 @@ public partial class MainWindow : Window
         if (index > 0 && frame.TryGetMotion(_replay[index - 1], out var velocity))
         {
             Motion.Text = $"Estimated XY speed {velocity.Length:F1} u/s   /   Heading {velocity.HeadingDegrees:F1}°";
-            if (frame.Keys == _replay[index - 1].Keys
-                && WishDirection.TryGetWishYaw(frame.Yaw, frame.Keys, out var wish))
+            if (frame.InputUncertain || frame.Keys != _replay[index - 1].Keys)
+            {
+                Motion.Text += "\nInput timing uncertain";
+            }
+            else if (WishDirection.TryGetWishYaw(frame.Yaw, frame.Keys, out var wish))
             {
                 Motion.Text += $"\nObserved input angle {Angles.Difference(velocity.HeadingDegrees, wish):F1}° (uncalibrated)";
             }
