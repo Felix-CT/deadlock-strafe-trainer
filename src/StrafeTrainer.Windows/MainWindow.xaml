@@ -1,12 +1,25 @@
 ﻿<Window x:Class="StrafeTrainer.Windows.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Deadlock Strafe Trainer" Height="240" Width="420"
-        WindowStartupLocation="CenterScreen">
-    <Grid Margin="16">
-        <TextBlock TextWrapping="Wrap" VerticalAlignment="Center">
-            Deadlock Strafe Trainer (work in progress). Practice-only tool: it reads the
-            cl_showpos text from the game window and never touches game memory or input.
-        </TextBlock>
-    </Grid>
+        Title="Deadlock Strafe Trainer" Width="530" SizeToContent="Height" ResizeMode="CanMinimize"
+        WindowStartupLocation="CenterScreen" Background="#111C23" Foreground="#F9F4E7"
+        FontFamily="Segoe UI" FontSize="14">
+  <StackPanel Margin="28,24">
+    <TextBlock Text="STRAFE TRAINER    /    PRACTICE ONLY" Foreground="#79E1C6" FontSize="12" FontWeight="Bold"/>
+    <TextBlock Text="Movement diagnostic" FontSize="27" FontWeight="SemiBold" Margin="0,5,0,12"/>
+    <TextBlock TextWrapping="Wrap" LineHeight="21" Foreground="#C8D4DE"
+               Text="Use Hero Testing at 2560 × 1440, borderless. Enable cl_showpos 2, close the console, start here and switch to Deadlock. Return here to review the readings."/>
+    <Border Background="#1D303C" CornerRadius="6" Padding="16" Margin="0,20">
+      <StackPanel>
+        <TextBlock x:Name="Status" Text="Stopped" TextWrapping="Wrap" Foreground="#FFCF80" FontWeight="SemiBold"/>
+        <TextBlock x:Name="Counts" Text="No frames captured" Margin="0,10,0,6"/>
+        <TextBlock x:Name="Details" Text="Waiting for movement data" FontFamily="Consolas" FontSize="13"
+                   TextWrapping="Wrap" MinHeight="52" Foreground="#C8D4DE"/>
+      </StackPanel>
+    </Border>
+    <TextBlock TextWrapping="Wrap" Foreground="#C8D4DE" FontSize="13"
+               Text="Reads the HUD and W/A/S/D only while Deadlock is focused. Stop before opening chat or leaving practice. No gameplay input is sent."/>
+    <Button x:Name="Toggle" Content="Start practice capture" Click="ToggleCapture" Padding="12,10"
+            Background="#79E1C6" BorderThickness="0" Foreground="#102129" FontWeight="SemiBold" Margin="0,16,0,0"/>
+  </StackPanel>
 </Window>
