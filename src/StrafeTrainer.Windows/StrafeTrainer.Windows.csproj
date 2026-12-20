@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Windows front end: window capture, keyboard input and the WPF overlay.
+    Targets the 22621 SDK projection (needed for GraphicsCaptureSession.IsBorderRequired)
+    while still running on Windows 10 2004 (19041) and later.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>StrafeTrainer.Windows</RootNamespace>
+    <AssemblyName>StrafeTrainer</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\StrafeTrainer.Core\StrafeTrainer.Core.csproj" />
+  </ItemGroup>
+
+</Project>

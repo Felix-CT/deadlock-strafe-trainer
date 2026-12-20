@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/StrafeTrainer.Core/StrafeTrainer.Core.csproj" />
+    <Project Path="src/StrafeTrainer.Windows/StrafeTrainer.Windows.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/StrafeTrainer.Core.Tests/StrafeTrainer.Core.Tests.csproj" />
+  </Folder>
+</Solution>
