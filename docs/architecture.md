@@ -88,6 +88,22 @@ the uncertainty check. This is an engineering margin, not a confidence interval.
 phase is **not** subtracted from input timestamps and is not measured input or display latency.
 The raw replay displacement remains a separate, uncorrected diagnostic.
 
+### Provisional turn feedback
+
+[StrafeAssessor](../src/StrafeTrainer.Core/Telemetry/StrafeAssessor.cs) consumes **every** estimate,
+including frames without a direction. It only considers airborne, single-key left or right turns.
+Both halves of the last 50 ms of yaw must agree, the latest view change must not reverse, and
+the turn must average at least 15 degrees/s toward the held key. The entire estimated XY speed
+interval must be within 200-430 u/s. Below the cap there is no lockout; insufficient movement,
+unsettled input, an angular allowance over two degrees or an ambiguous zone also give no grade.
+
+The model must agree across the angle interval at both ends of the speed interval, including
+the predicted speed-loss edge. Entry requires an additional 0.5 degrees of clearance and 50 ms
+in the same zone on the same side. Once confirmed, only the extra clearance is removed. A boundary
+overlap, discontinuity, reversal or other loss of evidence immediately clears both cue and score.
+Efficiency is `clamp(predicted gain / best modeled gain, 0, 1)` for that frame, **not** measured
+net acceleration or a percentage of the jump. A sweet-spot cue need not mean maximum efficiency.
+
 ## Measurements and limits
 
 Local Release checks using the supplied full movement test, 2560x1440 at 120 fps, about 203 seconds:

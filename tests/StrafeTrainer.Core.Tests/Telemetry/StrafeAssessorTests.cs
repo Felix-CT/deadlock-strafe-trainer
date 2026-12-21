@@ -1,0 +1,156 @@
+using StrafeTrainer.Core.Geometry;
+using StrafeTrainer.Core.Input;
+using StrafeTrainer.Core.Physics;
+using StrafeTrainer.Core.Telemetry;
+
+namespace StrafeTrainer.Core.Tests.Telemetry;
+
+public sealed class StrafeAssessorTests
+{
+    [Theory]
+    [InlineData(70, StrafeZone.Lockout, StrafeFeedback.TurnFaster)]
+    [InlineData(79.49, StrafeZone.SweetSpot, StrafeFeedback.Maintain)]
+    [InlineData(98, StrafeZone.SpeedLoss, StrafeFeedback.TurnSlower)]
+    public void WaitsForFiftyMillisecondsOfConfidenceOnEitherSide(double angle, StrafeZone zone, StrafeFeedback cue)
+    {
+        foreach (var sign in new[] { 1, -1 })
+        {
+            var assessor = new StrafeAssessor(HeroProfiles.Default);
+            var motion = Turn(sign * angle);
+            Assert.Equal(StrafeFeedback.Settling, assessor.Update(motion).Feedback);
+            Assert.Null(assessor.Update(motion with { Time = 0.049 }).Zone);
+            var result = assessor.Update(motion with { Time = 0.050 });
+            Assert.Equal(zone, result.Zone);
+            Assert.Equal(cue, result.Feedback);
+            Assert.Equal(zone == StrafeZone.SweetSpot ? 1 : 0, result.Efficiency!.Value, 0.001);
+        }
+    }
+
+    [Fact]
+    public void ExactDwellUsesCaptureTimeEvenWithANonzeroClockOrigin()
+    {
+        var assessor = new StrafeAssessor(HeroProfiles.Default);
+        foreach (var start in new[] { 1.0, 101.0 })
+        {
+            Assert.Null(assessor.Update(Turn(83) with { Time = start }).Zone);
+            Assert.Equal(StrafeZone.SweetSpot, assessor.Update(Turn(83) with { Time = start + 0.050 }).Zone);
+        }
+    }
+
+    [Fact]
+    public void DistinguishesSmallOverTurnFromLossWhenTheWindowCanBeResolved()
+    {
+        var assessor = new StrafeAssessor(HeroProfiles.Default);
+        var motion = Turn(90.8) with { PreStepVelocity = new Vector2D(210, 0) };
+        assessor.Update(motion);
+        var result = assessor.Update(motion with { Time = 0.050 });
+        Assert.Equal(StrafeZone.OverStrafe, result.Zone);
+        Assert.Equal(StrafeFeedback.TurnSlower, result.Feedback);
+        Assert.True(result.Efficiency is > 0 and < 1);
+        Assert.Null(assessor.Update(motion with { Time = 0.060, ThetaDegrees = 91.7 }).Zone);
+    }
+
+    [Fact]
+    public void SpeedConfidenceNeedsTheFullIntervalAndAnActualLockout()
+    {
+        var assessor = new StrafeAssessor(HeroProfiles.Default);
+        var turn = Turn(82);
+        foreach (var speed in new[] { 200.0, 429.9 })
+        {
+            var sample = turn with { PreStepVelocity = new Vector2D(speed, 0) };
+            Assert.Equal(StrafeFeedback.OutsideRange, assessor.Update(sample).Feedback);
+        }
+
+        var slow = turn with { PreStepVelocity = new Vector2D(80, 0) };
+        Assert.Equal(StrafeFeedback.NoLockout, assessor.Update(slow).Feedback);
+        Assert.Equal(StrafeFeedback.NoHeading, assessor.Update(slow with { PreStepVelocity = null }).Feedback);
+        Confirm(assessor);
+        Assert.Null(assessor.Update(turn with { Time = 0.110 }).Zone);
+    }
+
+    [Fact]
+    public void CannotScoreAgainstAZeroAccelerationBudget()
+    {
+        var assessor = new StrafeAssessor(HeroProfiles.Default with { AirAcceleration = 0 });
+        assessor.Update(Turn(83));
+        var result = assessor.Update(Turn(83) with { Time = 0.050 });
+        Assert.Null(result.Zone);
+        Assert.Null(result.Efficiency);
+    }
+
+    [Fact]
+    public void HysteresisCannotKeepACueWhenEitherSpeedOrAngleCrossesAnEdge()
+    {
+        var assessor = new StrafeAssessor(HeroProfiles.Default);
+        var near = Turn(89.6);
+        Assert.Equal(StrafeFeedback.UncertainAngle, assessor.Update(near).Feedback);
+        Confirm(assessor);
+        Assert.Equal(StrafeZone.SweetSpot, assessor.Update(near with { Time = 0.060 }).Zone);
+        var overlap = assessor.Update(near with { Time = 0.070, AngleErrorDegrees = 0.5 });
+        Assert.Equal(StrafeFeedback.UncertainAngle, overlap.Feedback);
+        Assert.Null(overlap.Zone);
+        Assert.Null(overlap.Efficiency);
+
+        Confirm(assessor);
+        var uncertainSpeed = assessor.Update(Turn(78) with { Time = 0.060, SpeedError = 20 });
+        Assert.Equal(StrafeFeedback.UncertainAngle, uncertainSpeed.Feedback);
+    }
+
+    [Fact]
+    public void MotionAndInputInterruptionsCancelBothCueAndPendingDwell()
+    {
+        foreach (var interrupted in new[]
+        {
+            Turn(-83),
+            Turn(83) with { InputUncertain = true },
+            Turn(83) with { YawRateDegrees = -80 },
+            Turn(83) with { YawRateDegrees = 0 },
+            Turn(83) with { YawRateDegrees = double.NaN },
+            Turn(83) with { ThetaDegrees = null },
+            Turn(83) with { ThetaDegrees = -83 },
+            Turn(83) with { AngleErrorDegrees = 2.1 },
+            Turn(83) with { Keys = MovementKeys.None },
+            Turn(83) with { Keys = MovementKeys.Left | MovementKeys.Forward },
+            Turn(83) with { State = MovementState.GroundedOrSliding },
+            Turn(83) with { State = MovementState.Impulse },
+            Turn(83) with { State = MovementState.NoData },
+            Turn(83) with { PreStepVelocity = new Vector2D(500, 0) },
+            Turn(83) with { PreStepVelocity = new Vector2D(150, 0) },
+        })
+        {
+            var assessor = new StrafeAssessor(HeroProfiles.Default);
+            Confirm(assessor);
+            Assert.Null(assessor.Update(interrupted with { Time = 0.060 }).Zone);
+            Assert.Equal(StrafeFeedback.Settling, assessor.Update(Turn(83) with { Time = 0.070 }).Feedback);
+        }
+    }
+
+    [Fact]
+    public void ReviewIsCausalAndCannotBridgeARejectedCapture()
+    {
+        var frames = Enumerable.Range(0, 60).Select(i =>
+        {
+            var t = i * 0.005;
+            var position = new Vector3D(340 * t, 0, 100 - 400 * t * t);
+            return new SessionFrame(i + 1, t, position.X, position.Y, position.Z, -36 + 60 * t,
+                Math.Sqrt(340 * 340 + 800 * 800 * t * t), 900, 0.92, MovementKeys.Left, t);
+        }).ToArray();
+        var review = StrafeAssessor.Review(frames, HeroProfiles.Default);
+        Assert.Equal(frames.Length, review.Length);
+        Assert.Equal(StrafeFeedback.TurnFaster, review[35].Feedback);
+        Assert.Equal(review[..36], StrafeAssessor.Review(frames[..36], HeroProfiles.Default));
+        var afterGap = StrafeAssessor.Review(frames.Where(f => f.Sequence != 37).ToArray(), HeroProfiles.Default);
+        Assert.All(afterGap[36..], row => Assert.Null(row.Zone));
+    }
+
+    private static MotionEstimate Turn(double angle) =>
+        new(0, MovementState.Airborne, angle > 0 ? MovementKeys.Left : MovementKeys.Right,
+            false, new Vector2D(370, 0), angle, 0.1, 0.5, Math.Sign(angle) * 90);
+
+    private static void Confirm(StrafeAssessor assessor)
+    {
+        assessor.Update(Turn(83));
+        assessor.Update(Turn(83) with { Time = 0.025 });
+        Assert.Equal(StrafeZone.SweetSpot, assessor.Update(Turn(83) with { Time = 0.050 }).Zone);
+    }
+}
