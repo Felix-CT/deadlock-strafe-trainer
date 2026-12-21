@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using StrafeTrainer.Core.Input;
+using StrafeTrainer.Core.Overlay;
+using StrafeTrainer.Core.Physics;
 using StrafeTrainer.Core.Telemetry;
 
 namespace StrafeTrainer.Windows.Capture;
@@ -12,23 +14,52 @@ internal sealed class PracticeMonitor : IDisposable
     private readonly WindowCapture _capture = new();
     private readonly nint _window;
     private readonly string? _recordPath;
+    private readonly OverlayPipeline? _coach;
     private SessionRecorder? _recorder;
     private MovementSampler? _input;
     private MovementSample? _previous;
     private volatile string? _failure;
     private volatile Snapshot _latest = new(0, 0, null, 0, MovementKeys.None, 0);
+    private volatile Coaching? _coaching;
 
     internal sealed record Snapshot(int Frames, int Accepted, MovementSample? Sample,
         double Confidence, MovementKeys Keys, double InputTime);
 
+    /// <summary>The overlay frame for the latest accepted reading and when it was published.</summary>
+    private sealed record Coaching(OverlayFrame Frame, long Timestamp);
+
     internal Snapshot Latest => _latest;
+
+    /// <summary>
+    /// What the live overlay may draw now: null while unfocused, failed, without coaching or when
+    /// no reading was accepted recently; the cue expires per <see cref="OverlayFreshness"/>.
+    /// </summary>
+    internal OverlayFrame? Overlay
+    {
+        get
+        {
+            if (_coaching is not { } coaching || Failure is not null || !IsForeground)
+            {
+                return null;
+            }
+
+            return OverlayFreshness.Apply(coaching.Frame, Stopwatch.GetElapsedTime(coaching.Timestamp).TotalSeconds);
+        }
+    }
+
+    /// <summary>The captured game window.</summary>
+    internal nint Window => _window;
     internal string? Failure => _failure ?? _input?.Failure;
     internal bool IsForeground => GetForegroundWindow() == _window;
 
-    internal PracticeMonitor(nint window, string? recordPath)
+    /// <param name="window">The focused Deadlock window.</param>
+    /// <param name="recordPath">Where to save readings, or null to keep nothing.</param>
+    /// <param name="coach">Whether to run the coaching pipeline for the live overlay (Default profile).</param>
+    internal PracticeMonitor(nint window, string? recordPath, bool coach)
     {
         _window = window;
         _recordPath = recordPath;
+        _coach = coach ? new OverlayPipeline(HeroProfiles.Default) : null;
         _capture.Failed += message => _failure = message;
         _capture.Frame += Read;
     }
@@ -66,6 +97,7 @@ internal sealed class PracticeMonitor : IDisposable
         {
             _input!.Pause();
             _previous = null;
+            _coaching = null;
             return;
         }
 
@@ -80,6 +112,7 @@ internal sealed class PracticeMonitor : IDisposable
         if (!_input!.TrySample(time, out var input))
         {
             _previous = null;
+            _coaching = null;
             return;
         }
 
@@ -103,6 +136,12 @@ internal sealed class PracticeMonitor : IDisposable
         }
 
         _previous = sample;
+        if (_coach is not null)
+        {
+            // Rejected reads leave this untouched, so its age alone withdraws a stale cue.
+            _coaching = new(_coach.Update(last.Frames + 1, sample, input, confidence), Stopwatch.GetTimestamp());
+        }
+
         _latest = new(last.Frames + 1, last.Accepted + 1, sample, confidence, input.Keys, input.Time);
     }
 

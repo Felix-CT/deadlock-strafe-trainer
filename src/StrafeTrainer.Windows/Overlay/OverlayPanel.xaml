@@ -1,0 +1,36 @@
+<UserControl x:Class="StrafeTrainer.Windows.Overlay.OverlayPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:StrafeTrainer.Windows.Overlay"
+             Width="440" Foreground="#F9F4E7" FontFamily="Segoe UI" FontSize="13">
+  <Border Background="#D9111C23" CornerRadius="8" Padding="14,10,14,12">
+    <StackPanel>
+      <DockPanel>
+        <TextBlock x:Name="Source" DockPanel.Dock="Right" FontSize="11" FontWeight="Bold" Foreground="#FFCF80"/>
+        <TextBlock x:Name="Profile" Text="PROVISIONAL   /   DEFAULT PROFILE" FontSize="11" FontWeight="Bold"
+                   Foreground="#79E1C6"/>
+      </DockPanel>
+      <Grid Margin="0,6,0,0" Height="164">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition/>
+        </Grid.ColumnDefinitions>
+        <local:StrafeDial x:Name="Dial" Width="164" Height="164"
+                          ToolTip="Velocity points up. Gold arrow: view. Colored arrow: input direction. Gold ticks: predicted optimum."/>
+        <StackPanel Grid.Column="1" Margin="14,4,0,0">
+          <TextBlock x:Name="Headline" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap"/>
+          <TextBlock x:Name="Detail" Foreground="#C8D4DE" TextWrapping="Wrap" Margin="0,2,0,0"/>
+          <TextBlock x:Name="Numbers" FontFamily="Consolas" FontSize="12" Foreground="#9FD3E5" Margin="0,10,0,0"
+                     LineHeight="17"/>
+        </StackPanel>
+      </Grid>
+      <local:AngleGauge x:Name="Gauge" Height="40" Margin="0,8,0,0"
+                        ToolTip="Angle toward the held key. Gold marks the predicted optimum; the pale band is the uncertainty."/>
+      <TextBlock Text="LAST JUMP   /   OBSERVED HUD AND KEY TIMING" FontSize="10" FontWeight="Bold"
+                 Foreground="#C8D4DE" Margin="0,6,0,3"/>
+      <local:ReviewStrip x:Name="Strip" Height="84"/>
+      <TextBlock x:Name="Summary" FontSize="12" Foreground="#C8D4DE" TextWrapping="Wrap" Margin="0,5,0,0"
+                 LineHeight="16" LineStackingStrategy="BlockLineHeight" Height="48"/>
+    </StackPanel>
+  </Border>
+</UserControl>

@@ -1,14 +1,19 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using StrafeTrainer.Core.Geometry;
 using StrafeTrainer.Core.Input;
+using StrafeTrainer.Core.Overlay;
 using StrafeTrainer.Core.Physics;
+using StrafeTrainer.Core.Simulation;
 using StrafeTrainer.Core.Telemetry;
 using StrafeTrainer.Windows.Capture;
+using StrafeTrainer.Windows.Overlay;
 
 namespace StrafeTrainer.Windows;
 
@@ -21,10 +26,16 @@ public partial class MainWindow : Window
     private static readonly string Recordings = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StrafeTrainer", "Recordings");
     private PracticeMonitor? _monitor;
+    private OverlayWindow? _liveOverlay;
     private string? _recordPath;
+    private readonly Stopwatch _playClock = new();
     private SessionFrame[] _replay = [];
-    private StrafeAssessment[] _assessments = [];
+    private OverlayFrame[] _overlay = [];
     private int[] _cueStarts = [];
+    private string _replayName = "Review";
+    private int _playFrom;
+    private double _playAge;
+    private bool _advancing;
 
     /// <summary>Creates the window and loads its XAML layout.</summary>
     public MainWindow()
@@ -70,7 +81,7 @@ public partial class MainWindow : Window
             }
         }
 
-        Preview.IsEnabled = Bindings.IsEnabled = Record.IsEnabled = Open.IsEnabled = false;
+        Preview.IsEnabled = Bindings.IsEnabled = Record.IsEnabled = ShowOverlay.IsEnabled = Open.IsEnabled = Demo.IsEnabled = false;
         ClearReplay();
         Counts.Text = "No frames captured";
         Details.Text = "Waiting for movement data";
@@ -89,10 +100,15 @@ public partial class MainWindow : Window
                 return;
             }
 
-            _monitor = new PracticeMonitor(game, _recordPath);
+            var monitor = _monitor = new PracticeMonitor(game, _recordPath, ShowOverlay.IsChecked == true);
             try
             {
-                _monitor.Start(Bindings.Text);
+                monitor.Start(Bindings.Text);
+                if (ShowOverlay.IsChecked == true)
+                {
+                    _liveOverlay = new OverlayWindow(game, () => monitor.Overlay);
+                    _liveOverlay.Show();
+                }
             }
             catch (Exception ex) when (ex is NotSupportedException or COMException or UnauthorizedAccessException
                 or SharpGen.Runtime.SharpGenException or ArgumentException or InvalidOperationException or Win32Exception)
@@ -131,9 +147,11 @@ public partial class MainWindow : Window
     private bool Stop(string status)
     {
         _timer.Stop();
+        _liveOverlay?.Close();
+        _liveOverlay = null;
         var monitor = _monitor;
         _monitor = null;
-        Preview.IsEnabled = Bindings.IsEnabled = Record.IsEnabled = Open.IsEnabled = true;
+        Preview.IsEnabled = Bindings.IsEnabled = Record.IsEnabled = ShowOverlay.IsEnabled = Open.IsEnabled = Demo.IsEnabled = true;
         Toggle.Content = "Start practice capture";
         try
         {
@@ -179,40 +197,60 @@ public partial class MainWindow : Window
         };
         if (dialog.ShowDialog(this) == true)
         {
-            await LoadReplayAsync(dialog.FileName);
+            var path = dialog.FileName;
+            await LoadReplayAsync(() => SessionRecorder.Replay(path).ToArray(), "Review", "REPLAY", path);
         }
     }
 
+    private async void OpenDemo(object sender, RoutedEventArgs args) =>
+        await LoadReplayAsync(() => PracticeDemo.Generate(), "Simulated demo", "SIMULATED   /   NOT GAME DATA", null);
+
     private void ClearReplay()
     {
+        Pause();
         ReplayPanel.Visibility = FileLocation.Visibility = Visibility.Collapsed;
         _replay = [];
-        _assessments = [];
+        _overlay = [];
         _cueStarts = [];
         Seek.Value = 0;
     }
 
-    private async Task LoadReplayAsync(string path)
+    /// <summary>
+    /// Loads frames off the UI thread and runs them through the same pipeline as live capture, so
+    /// each replayed frame shows what the overlay would have shown at that moment. Playback also
+    /// applies the live freshness rule across gaps between recorded readings.
+    /// </summary>
+    private async Task LoadReplayAsync(Func<SessionFrame[]> load, string name, string source, string? path)
     {
-        Toggle.IsEnabled = Open.IsEnabled = false;
-        Status.Text = "Loading recording...";
+        Toggle.IsEnabled = Open.IsEnabled = Demo.IsEnabled = false;
+        Status.Text = "Loading...";
         ClearReplay();
         Counts.Text = Details.Text = string.Empty;
         try
         {
-            (_replay, _assessments, _cueStarts) = await Task.Run(() =>
+            (_replay, _overlay, _cueStarts) = await Task.Run(() =>
             {
-                var frames = SessionRecorder.Replay(path).ToArray();
-                var review = StrafeAssessor.Review(frames, HeroProfiles.Default);
-                var starts = Enumerable.Range(0, review.Length)
-                    .Where(i => review[i].Zone.HasValue && (i == 0 || review[i].Zone != review[i - 1].Zone))
+                var frames = load();
+                var overlay = OverlayPipeline.Review(frames, HeroProfiles.Default);
+                var starts = Enumerable.Range(0, overlay.Length)
+                    .Where(i => overlay[i].Assessment.Zone is { } zone
+                        && (i == 0 || overlay[i - 1].Assessment.Zone != zone))
                     .ToArray();
-                return (frames, review, starts);
+                return (frames, overlay, starts);
             });
-            FileLocation.Text = path;
-            FileLocation.Visibility = ReplayPanel.Visibility = Visibility.Visible;
+            if (_replay.Length == 0)
+            {
+                Status.Text = "The recording has no readings";
+                return;
+            }
+
+            _replayName = name;
+            Coach.SourceLabel = source;
+            FileLocation.Text = path ?? string.Empty;
+            FileLocation.Visibility = path is null ? Visibility.Collapsed : Visibility.Visible;
+            ReplayPanel.Visibility = Visibility.Visible;
             Seek.Maximum = _replay.Length - 1;
-            ShowFrame(0);
+            ShowFrame(0, 0);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -220,15 +258,20 @@ public partial class MainWindow : Window
         }
         finally
         {
-            Toggle.IsEnabled = Open.IsEnabled = true;
+            Toggle.IsEnabled = Open.IsEnabled = Demo.IsEnabled = true;
         }
     }
 
     private void Scrub(object sender, RoutedPropertyChangedEventArgs<double> args)
     {
+        if (!_advancing)
+        {
+            Pause();
+        }
+
         if (_replay.Length > 0)
         {
-            ShowFrame((int)args.NewValue);
+            ShowFrame((int)args.NewValue, _advancing ? _playAge : 0);
         }
     }
 
@@ -237,15 +280,83 @@ public partial class MainWindow : Window
             ? _cueStarts.First(i => i > Seek.Value)
             : _cueStarts.Last(i => i < Seek.Value);
 
-    private void ShowFrame(int index)
+    private void TogglePlayback(object sender, RoutedEventArgs args)
+    {
+        if (_playClock.IsRunning)
+        {
+            Pause();
+            return;
+        }
+
+        if (_replay.Length == 0)
+        {
+            return;
+        }
+
+        _playFrom = (int)Seek.Value >= _replay.Length - 1 ? 0 : (int)Seek.Value;
+        _playClock.Restart();
+        PlayPause.Content = "Pause";
+        CompositionTarget.Rendering += Advance;
+        Advance(this, EventArgs.Empty);
+    }
+
+    private void Pause()
+    {
+        if (_playClock.IsRunning)
+        {
+            CompositionTarget.Rendering -= Advance;
+            _playClock.Reset();
+            PlayPause.Content = "Play";
+        }
+    }
+
+    /// <summary>
+    /// Moves to the last reading captured at or before the elapsed playback time and ages its
+    /// coaching by the time since that reading, as the live overlay would.
+    /// </summary>
+    private void Advance(object? sender, EventArgs args)
+    {
+        var target = _replay[_playFrom].Time + _playClock.Elapsed.TotalSeconds;
+        var index = _playFrom;
+        while (index + 1 < _replay.Length && _replay[index + 1].Time <= target)
+        {
+            index++;
+        }
+
+        _playAge = target - _replay[index].Time;
+        if (index != (int)Seek.Value)
+        {
+            _advancing = true;
+            try
+            {
+                Seek.Value = index;
+            }
+            finally
+            {
+                _advancing = false;
+            }
+        }
+        else
+        {
+            ShowCoaching(index, _playAge);
+        }
+
+        if (index == _replay.Length - 1)
+        {
+            Pause();
+        }
+    }
+
+    /// <summary>Shows one reading; <paramref name="age"/> is the playback time elapsed since it was captured.</summary>
+    private void ShowFrame(int index, double age)
     {
         var frame = _replay[index];
-        Status.Text = $"Review  /  {frame.Time - _replay[0].Time:F3} s  /  Cues: {_cueStarts.Length:N0}";
+        Status.Text = $"{_replayName}  /  {frame.Time - _replay[0].Time:F3} s  /  Cues: {_cueStarts.Length:N0}";
         Counts.Text = $"Reading {index + 1:N0} of {_replay.Length:N0}   /   Capture frame {frame.Sequence:N0}";
         ShowReading(frame.ToSample(), frame.Keys, frame.Confidence);
         PreviousCue.IsEnabled = _cueStarts.Length > 0 && index > _cueStarts[0];
         NextCue.IsEnabled = _cueStarts.Length > 0 && index < _cueStarts[^1];
-        ShowAssessment(_assessments[index]);
+        ShowCoaching(index, age);
 
         Motion.Text = "Raw estimate   /   Not enough recent motion";
         if (SessionFrame.TryGetReplayMotion(_replay.AsSpan(0, index + 1), out var velocity))
@@ -262,30 +373,34 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ShowAssessment(StrafeAssessment assessment)
+    /// <summary>
+    /// Shows a reading's coaching as the live overlay would after <paramref name="age"/> seconds
+    /// without a newer accepted reading: the cue is withdrawn after 50 ms and cleared after 250 ms.
+    /// </summary>
+    private void ShowCoaching(int index, double age)
     {
-        var motion = assessment.Motion;
-        var label = assessment.Feedback switch
+        var frame = OverlayFreshness.Apply(_overlay[index], age);
+        var unchanged = ReferenceEquals(frame, Coach.Frame)
+            || (frame is { Expired: true } && Coach.Frame is { Expired: true } shown && shown.Sequence == frame.Sequence);
+        if (!unchanged)
         {
-            StrafeFeedback.TurnFaster => "Turn faster   /   Under-strafing",
-            StrafeFeedback.Maintain => "Maintain this turn   /   Sweet spot",
-            StrafeFeedback.TurnSlower when assessment.Zone == StrafeZone.SpeedLoss =>
-                "Turn slower   /   Over-strafing, predicted speed loss",
-            StrafeFeedback.TurnSlower => "Turn slower   /   Over-strafing",
-            StrafeFeedback.NoFlight when motion.State == MovementState.GroundedOrSliding => "Grounded or sliding",
-            StrafeFeedback.NoFlight when motion.State == MovementState.Impulse => "Movement impulse",
-            StrafeFeedback.NoFlight => "No clear flight data",
-            StrafeFeedback.NoHeading => "No horizontal heading",
-            StrafeFeedback.NoLockout => "No lockout at this speed",
-            StrafeFeedback.OutsideRange => "Speed not clearly within 200-430 u/s",
-            StrafeFeedback.InputUncertain => "Input timing uncertain",
-            StrafeFeedback.SideKeyRequired => "Requires left or right alone",
-            StrafeFeedback.NotTurning => "No steady turn toward the held key",
-            StrafeFeedback.UncertainAngle => "Angle or zone boundary uncertain",
-            StrafeFeedback.Settling => "Checking turn consistency",
-            _ => throw new ArgumentOutOfRangeException(nameof(assessment)),
-        };
-        Feedback.Text = assessment.Zone.HasValue ? label : $"Neutral   /   {label}";
+            Coach.Show(frame);
+            ShowAssessment(frame);
+        }
+    }
+
+    private void ShowAssessment(OverlayFrame? frame)
+    {
+        if (frame is null)
+        {
+            Feedback.Text = "Neutral   /   No accepted HUD reading for 250 ms; the live overlay hides";
+            Estimate.Text = string.Empty;
+            return;
+        }
+
+        var text = frame.Text;
+        Feedback.Text = frame.IsGraded ? $"{text.Headline}   /   {text.Detail}" : $"Neutral   /   {text.Headline}";
+        var motion = frame.Assessment.Motion;
         Estimate.Text = motion.PreStepVelocity is { } velocity
             ? $"Pre-step XY {velocity.Length:F1} u/s" : "Pre-step estimate unavailable";
         if (motion.ThetaDegrees is { } theta)
@@ -293,7 +408,7 @@ public partial class MainWindow : Window
             Estimate.Text += $"   /   Angle {theta:+0.0;-0.0;0.0}° ± {motion.AngleErrorDegrees:F1}°";
         }
 
-        if (assessment.Efficiency is { } efficiency)
+        if (frame.Assessment.Efficiency is { } efficiency)
         {
             Estimate.Text += $"   /   Model efficiency {efficiency:P0}";
         }
