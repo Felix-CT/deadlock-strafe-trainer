@@ -136,20 +136,22 @@ applies to. This is pinned by the regression test
 
 Default profile, step cap (80 below 700 u/s, 50 at and above). Angles are `|θ|`. Turn rate is `δ × 64`.
 
-**`A = 46.875`** (hypothesis: `sv_airaccelerate 10 × wishspeed 300 / 64`)
+**`A = 12.5`** (provisional built-in estimate: `800 / 64`). No drag. Values outside 200-430 u/s
+are extrapolations, including the assumption that `A` stays constant when the cap changes.
 
 | v (u/s) | C | Lockout | Optimal | Loss | Green width | Gain/tick at θ_opt | δ at θ_opt | Turn rate |
 |--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| 100 | 80 | 36.87° | 70.66° | 103.55° | 53.13° | 23.70 | 20.95° | 1341°/s |
-| 200 | 80 | 66.42° | 80.47° | 96.73° | 23.58° | 12.84 | 12.54° | 803°/s |
-| 320 | 80 | 75.52° | 84.06° | 94.20° | 14.48° | 8.18 | 8.17° | 523°/s |
-| 450 | 80 | 79.76° | 85.78° | 92.99° | 10.24° | 5.85 | 5.89° | 377°/s |
-| 600 | 80 | 82.34° | 86.84° | 92.24° | 7.66° | 4.40 | 4.44° | 284°/s |
-| 700 | 50 | 85.90° | 89.74° | 91.92° | 4.10° | 1.78 | 3.83° | 245°/s |
-| 900 | 50 | 86.82° | 89.80° | 91.49° | 3.18° | 1.38 | 2.98° | 191°/s |
-| 1200 | 50 | 87.61° | 89.85° | 91.12° | 2.39° | 1.04 | 2.24° | 143°/s |
+| 100 | 80 | 36.87° | 47.55° | 93.58° | 53.13° | 8.83 | 4.86° | 311°/s |
+| 200 | 80 | 66.42° | 70.28° | 91.79° | 23.58° | 4.56 | 3.30° | 211°/s |
+| 320 | 80 | 75.52° | 77.82° | 91.12° | 14.48° | 2.87 | 2.17° | 139°/s |
+| 370 | 80 | 77.51° | 79.49° | 90.97° | 12.49° | 2.48 | 1.89° | 121°/s |
+| 450 | 80 | 79.76° | 81.37° | 90.80° | 10.24° | 2.04 | 1.57° | 100°/s |
+| 600 | 80 | 82.34° | 83.54° | 90.60° | 7.66° | 1.53 | 1.18° | 76°/s |
+| 700 | 50 | 85.90° | 86.93° | 90.51° | 4.10° | 0.78 | 1.02° | 65°/s |
+| 900 | 50 | 86.82° | 87.61° | 90.40° | 3.18° | 0.61 | 0.79° | 51°/s |
+| 1200 | 50 | 87.61° | 88.21° | 90.30° | 2.39° | 0.46 | 0.60° | 38°/s |
 
-**`A = 62.5`** (hypothesis: `citadel_min_accel_speed 400` as the wish speed floor)
+**`A = 62.5`** (earlier alternative for comparison, not supported by the Violet trials)
 
 | v (u/s) | C | Lockout | Optimal | Loss | Gain/tick at θ_opt | δ at θ_opt | Turn rate |
 |--:|--:|--:|--:|--:|--:|--:|--:|
@@ -166,19 +168,19 @@ from ~10° at 450 u/s to ~3° at 900 u/s, which sets the accuracy the telemetry 
 |----------|-------|------------|--------|
 | Tick rate | 64 Hz | Confirmed | 2025-02-25 patch notes (60 → 64) |
 | `sv_airaccelerate` | 10 | Convar dump | May be outdated |
-| Slow cap `C` | 80 u/s | Convar dump | `citadel_aircontrol_speed_slow 80` |
+| Slow cap `C` | 80 u/s | Supported for Violet | `citadel_aircontrol_speed_slow 80` and six fixed-view trials |
 | Fast cap `C` | 50 u/s | Convar dump | `citadel_aircontrol_speed_fast 50` |
 | Cap threshold | ~700 u/s | Unverified | Community videos; deadlock.wiki mentions 450 u/s; step vs blend unknown |
-| `A` | 46.875 (simulator); ~12.5 observed at ordinary speeds | **Unverified** | First Violet session favors `10 × 80 / 64` over `10 × 300 / 64` or `10 × 400 / 64` |
+| `A` | 12.5 u/s per tick | Provisional | Two Violet sessions support `800 / 64`; this does not prove that acceleration scales with the cap |
 | Air drag | `citadel_air_drag_min 0.2` | Unknown form | Slows add drag (`citadel_slow_air_drag_penalty_scale 0.5`); default profile drag is 0 |
 | Gravity | 800 u/s² | Convar dump | `sv_gravity 800` |
 | Celeste | ×1.44 air control, ×1.10 air accel, ×0.75 gravity | Community | deadlock.wiki |
 | Dash-jump | ×1.3 air control, temporary | Unverified | Reported in a patch note |
 
-The [Violet measurements](calibration.md#first-numeric-session-violet) suggest a materially different
+The [Violet measurements](calibration.md#controlled-follow-up-violet) suggest a materially different
 optimum: at 370 u/s with cap 80, `A = 12.5` predicts 79.49° instead of 84.86° for `A = 46.875`.
-These are pre-step model angles, not targets for the raw replay angle. The simulator's original
-hypotheses remain in place pending controlled runs.
+These are pre-step model angles, not targets for the raw replay angle. Neither recording directly
+identifies which command produced each visible change in velocity.
 
 ### What depends on `A`
 
@@ -196,7 +198,8 @@ Until `HeroProfile.IsAccelerationCalibrated` is true, the overlay labels outputs
 ## 7. Hero profiles
 
 Constants live in versioned JSON ([`HeroProfileJson`](../src/StrafeTrainer.Core/Physics/HeroProfileJson.cs)).
-Every hero uses the default profile except Celeste. Example:
+Violet records the measured patch and uses the same estimates as Default. Celeste applies provisional
+multipliers to that baseline. Other hero names fall back to Default. Example:
 
 ```json
 {
@@ -209,7 +212,7 @@ Every hero uses the default profile except Celeste. Example:
   "tickRate": 64,
   "airControl": { "slowCap": 80, "fastCap": 50, "thresholdSpeed": 700, "blendWidth": 0 },
   "airControlMultiplier": 1.44,
-  "airAcceleration": 3000,
+  "airAcceleration": 800,
   "airAccelerationMultiplier": 1.1,
   "isAccelerationCalibrated": false,
   "airDragPerSecond": 0,
@@ -221,6 +224,8 @@ Every hero uses the default profile except Celeste. Example:
 - `C = airControl.CapAt(v) × airControlMultiplier`. Assumption: the hero multiplier scales the caps but
   not the threshold speed.
 - `A = airAcceleration × airAccelerationMultiplier / tickRate`.
+- Built-ins specify `airAcceleration` explicitly. Existing JSON values are respected; schema v1
+  files omitting it still fall back to 3000 u/s². Use 800 to opt into the new baseline.
 - `blendWidth > 0` blends linearly between the caps across `thresholdSpeed ± blendWidth/2`.
 - Loading rejects newer schema versions and out-of-range values.
 

@@ -2,21 +2,37 @@
 #:property PublishAot=false
 
 using StrafeTrainer.Core.Geometry;
+using StrafeTrainer.Core.Input;
 using StrafeTrainer.Core.Physics;
 using StrafeTrainer.Core.Telemetry;
 
-if (args.Length != 1)
+if (args.Length is < 1 or > 2 || (args.Length == 2 && args[1] != "--single-jumps"))
 {
-    Console.Error.WriteLine(@"Usage: dotnet run --file .\tools\Calibrate.cs -- <recording.session.jsonl>");
+    Console.Error.WriteLine(@"Usage: dotnet run --file .\tools\Calibrate.cs -- <recording.session.jsonl> [--single-jumps]");
     return 1;
 }
 
 var frames = SessionRecorder.Replay(args[0]).ToArray();
 var duration = frames[^1].Time - frames[0].Time;
 var midpoint = frames[0].Time + duration / 2;
-var observations = StrafeObservation.Measure(frames).ToArray();
-var slow = observations.Where(x => x.Speed is >= 200 and <= 430).ToArray();
 Console.WriteLine($"{frames.Length} readings in {duration:F2} s; {frames[^1].Sequence - frames.Length} missing capture indices.");
+var observations = StrafeObservation.Measure(frames).ToArray();
+if (args.Length == 2)
+{
+    var jumps = PracticeJump.Find(frames).ToArray();
+    Console.WriteLine($"{jumps.Length} near-level single-jump candidates.");
+    foreach (var jump in jumps.Where(j => j.FixedKeys.HasValue))
+    {
+        var measurement = jump.FixedKeys == MovementKeys.None
+            ? $"coast loss {jump.ForwardLoss:F2} u/s²"
+            : $"{jump.FixedKeys} median side speed {jump.SideSpeed:F2} u/s";
+        Console.WriteLine($"  Apex {jump.ApexTime - frames[0].Time:F2} s: {measurement}");
+    }
+
+    observations = observations.Where(x => jumps.Any(j => Math.Abs(x.Time - j.ApexTime) <= 0.22)).ToArray();
+}
+
+var slow = observations.Where(x => x.Speed is >= 200 and <= 430).ToArray();
 Console.WriteLine($"{observations.Length} overlapping candidate windows; {slow.Length} at 200-430 u/s. Exploratory only.");
 Report("All", slow);
 Report("First half", slow.Where(x => x.Time < midpoint).ToArray());

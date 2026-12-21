@@ -42,6 +42,50 @@ public sealed class StrafeObservationTests
         Assert.Empty(StrafeObservation.Measure(frames.Where((_, i) => i != 20).ToArray()));
     }
 
+    [Theory]
+    [InlineData(MovementKeys.None, 0)]
+    [InlineData(MovementKeys.Left, 80)]
+    [InlineData(MovementKeys.Right, -80)]
+    public void IsolatesCoastAndFixedViewComponents(MovementKeys keys, double lateralSpeed)
+    {
+        var jump = Assert.Single(PracticeJump.Find(LevelJump(keys, lateralSpeed)));
+        Assert.Equal(keys, jump.FixedKeys);
+        Assert.Equal(80, jump.ForwardLoss!.Value, 6);
+        if (keys == MovementKeys.None)
+        {
+            Assert.Null(jump.SideSpeed);
+        }
+        else
+        {
+            Assert.Equal(Math.Abs(lateralSpeed), jump.SideSpeed!.Value, 6);
+        }
+    }
+
+    [Fact]
+    public void ExcludesSecondImpulseAndDoesNotTreatTurnsOrKeyChangesAsFixedView()
+    {
+        var frames = LevelJump(MovementKeys.Left, 80);
+        var secondJump = frames.Select(f => f.Time <= 10.31 ? f : f with
+        {
+            Z = 16 + 400 * (f.Time - 10.31) - 400 * Math.Pow(f.Time - 10.31, 2),
+        }).ToArray();
+        Assert.Empty(PracticeJump.Find(secondJump));
+        Assert.Empty(PracticeJump.Find(frames.Where(f => Math.Abs(f.Time - 10) > 0.06).ToArray()));
+        var turning = frames.Select(f => f with { Yaw = 40 * (f.Time - 10) }).ToArray();
+        Assert.Null(Assert.Single(PracticeJump.Find(turning)).FixedKeys);
+        frames[95] = frames[95] with { Keys = MovementKeys.Right };
+        Assert.Null(Assert.Single(PracticeJump.Find(frames)).FixedKeys);
+    }
+
+    private static SessionFrame[] LevelJump(MovementKeys keys, double lateralSpeed) =>
+        Enumerable.Range(-90, 181).Select(i =>
+        {
+            var t = i * 0.005;
+            var velocity = new Vector3D(340 - 80 * t, lateralSpeed, -800 * t);
+            return new SessionFrame(i + 91, 10 + t, 340 * t - 40 * t * t, lateralSpeed * t,
+                512 + Math.Max(0, 54 - 400 * t * t), 0, velocity.Length, 900, 0.9, keys, 10 + t);
+        }).ToArray();
+
     private static SessionFrame[] Flight(MovementKeys keys, int side) =>
         Enumerable.Range(-20, 41).Select(i =>
         {

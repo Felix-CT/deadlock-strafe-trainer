@@ -22,9 +22,32 @@ public class HeroProfileTests
         var celeste = HeroProfiles.ForHero(" celeste ");
         Assert.Equal(80 * 1.44, celeste.CapAt(450), 1e-9);
         Assert.Equal(50 * 1.44, celeste.CapAt(900), 1e-9);
-        Assert.Equal(3000 * 1.10 / 64, celeste.AccelPerTick, 1e-9);
+        Assert.Equal(HeroProfiles.Default.AccelPerTick * 1.10, celeste.AccelPerTick, 1e-9);
         Assert.Equal(600, celeste.EffectiveGravity, 1e-9);
         Assert.Same(HeroProfiles.Default, HeroProfiles.ForHero("Haze"));
+    }
+
+    [Fact]
+    public void VioletAndDefaultPredictSameOrdinaryTurnWithoutClaimingFullCalibration()
+    {
+        var violet = HeroProfiles.ForHero(" violet ");
+        Assert.Same(HeroProfiles.Violet, violet);
+        foreach (var profile in new[] { violet, HeroProfiles.Default })
+        {
+            var model = new AirStrafeModel(profile);
+            Assert.Equal(79.49, model.EdgesAt(370).OptimalDegrees, 0.01);
+            Assert.Equal(12.5, model.Evaluate(370, 90).AddedSpeed, 1e-9);
+            Assert.False(profile.IsAccelerationCalibrated);
+        }
+    }
+
+    [Fact]
+    public void ExistingJsonDoesNotAcquireTheNewBuiltInEstimate()
+    {
+        var legacy = HeroProfileJson.Deserialize("""{"hero":"Legacy","schemaVersion":1}""");
+        var custom = HeroProfileJson.Deserialize("""{"hero":"Custom","airAcceleration":960}""");
+        Assert.Equal(46.875, legacy.AccelPerTick);
+        Assert.Equal(15, custom.AccelPerTick);
     }
 
     [Fact]

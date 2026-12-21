@@ -12,6 +12,7 @@
         <ComboBox x:Name="Hero" SelectedIndex="0" Width="112" Padding="6" AutomationProperties.Name="Hero profile">
           <ComboBoxItem Content="Default"/>
           <ComboBoxItem Content="Celeste"/>
+          <ComboBoxItem Content="Violet"/>
         </ComboBox>
         <ComboBox x:Name="Side" SelectedIndex="0" Width="104" Padding="6" Margin="8,0,0,0" AutomationProperties.Name="Strafe side">
           <ComboBoxItem Content="A   Left"/>
@@ -78,7 +79,7 @@
     </Grid>
     <Button Content="Aim at predicted optimum" Click="SetOptimal" Padding="10,8"
             Background="#79E1C6" BorderThickness="0" Foreground="#102129" FontWeight="SemiBold"/>
-    <TextBlock Text="Uncalibrated model • One airborne tick, no drag. This preview does not read the game."
+    <TextBlock x:Name="ModelNote"
                TextWrapping="Wrap" Foreground="#AFC3D1" FontSize="13" Margin="0,12,0,0"/>
   </StackPanel>
 </Window>
