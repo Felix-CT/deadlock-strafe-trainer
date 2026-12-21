@@ -34,6 +34,7 @@ public partial class MainWindow : Window
     private int[] _cueStarts = [];
     private string _replayName = "Review";
     private int _playFrom;
+    private double _playAge;
     private bool _advancing;
 
     /// <summary>Creates the window and loads its XAML layout.</summary>
@@ -216,7 +217,8 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Loads frames off the UI thread and runs them through the same pipeline as live capture, so
-    /// each replayed frame shows what the overlay would have shown at that moment.
+    /// each replayed frame shows what the overlay would have shown at that moment. Playback also
+    /// applies the live freshness rule across gaps between recorded readings.
     /// </summary>
     private async Task LoadReplayAsync(Func<SessionFrame[]> load, string name, string source, string? path)
     {
@@ -248,7 +250,7 @@ public partial class MainWindow : Window
             FileLocation.Visibility = path is null ? Visibility.Collapsed : Visibility.Visible;
             ReplayPanel.Visibility = Visibility.Visible;
             Seek.Maximum = _replay.Length - 1;
-            ShowFrame(0);
+            ShowFrame(0, 0);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -269,7 +271,7 @@ public partial class MainWindow : Window
 
         if (_replay.Length > 0)
         {
-            ShowFrame((int)args.NewValue);
+            ShowFrame((int)args.NewValue, _advancing ? _playAge : 0);
         }
     }
 
@@ -308,7 +310,10 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Moves to the last reading captured at or before the elapsed playback time.</summary>
+    /// <summary>
+    /// Moves to the last reading captured at or before the elapsed playback time and ages its
+    /// coaching by the time since that reading, as the live overlay would.
+    /// </summary>
     private void Advance(object? sender, EventArgs args)
     {
         var target = _replay[_playFrom].Time + _playClock.Elapsed.TotalSeconds;
@@ -318,14 +323,22 @@ public partial class MainWindow : Window
             index++;
         }
 
-        _advancing = true;
-        try
+        _playAge = target - _replay[index].Time;
+        if (index != (int)Seek.Value)
         {
-            Seek.Value = index;
+            _advancing = true;
+            try
+            {
+                Seek.Value = index;
+            }
+            finally
+            {
+                _advancing = false;
+            }
         }
-        finally
+        else
         {
-            _advancing = false;
+            ShowCoaching(index, _playAge);
         }
 
         if (index == _replay.Length - 1)
@@ -334,17 +347,16 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ShowFrame(int index)
+    /// <summary>Shows one reading; <paramref name="age"/> is the playback time elapsed since it was captured.</summary>
+    private void ShowFrame(int index, double age)
     {
         var frame = _replay[index];
-        var overlay = _overlay[index];
         Status.Text = $"{_replayName}  /  {frame.Time - _replay[0].Time:F3} s  /  Cues: {_cueStarts.Length:N0}";
         Counts.Text = $"Reading {index + 1:N0} of {_replay.Length:N0}   /   Capture frame {frame.Sequence:N0}";
         ShowReading(frame.ToSample(), frame.Keys, frame.Confidence);
         PreviousCue.IsEnabled = _cueStarts.Length > 0 && index > _cueStarts[0];
         NextCue.IsEnabled = _cueStarts.Length > 0 && index < _cueStarts[^1];
-        Coach.Show(overlay);
-        ShowAssessment(overlay);
+        ShowCoaching(index, age);
 
         Motion.Text = "Raw estimate   /   Not enough recent motion";
         if (SessionFrame.TryGetReplayMotion(_replay.AsSpan(0, index + 1), out var velocity))
@@ -361,8 +373,31 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ShowAssessment(OverlayFrame frame)
+    /// <summary>
+    /// Shows a reading's coaching as the live overlay would after <paramref name="age"/> seconds
+    /// without a newer accepted reading: the cue is withdrawn after 50 ms and cleared after 250 ms.
+    /// </summary>
+    private void ShowCoaching(int index, double age)
     {
+        var frame = OverlayFreshness.Apply(_overlay[index], age);
+        var unchanged = ReferenceEquals(frame, Coach.Frame)
+            || (frame is { Expired: true } && Coach.Frame is { Expired: true } shown && shown.Sequence == frame.Sequence);
+        if (!unchanged)
+        {
+            Coach.Show(frame);
+            ShowAssessment(frame);
+        }
+    }
+
+    private void ShowAssessment(OverlayFrame? frame)
+    {
+        if (frame is null)
+        {
+            Feedback.Text = "Neutral   /   No accepted HUD reading for 250 ms; the live overlay hides";
+            Estimate.Text = string.Empty;
+            return;
+        }
+
         var text = frame.Text;
         Feedback.Text = frame.IsGraded ? $"{text.Headline}   /   {text.Detail}" : $"Neutral   /   {text.Headline}";
         var motion = frame.Assessment.Motion;
