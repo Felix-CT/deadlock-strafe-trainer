@@ -23,17 +23,21 @@ internal sealed class MotionHistory
 
     internal (Vector3D Position, double Yaw, double? Speed, Vector3D? Velocity) At(double age)
     {
-        var time = this[0].Timestamp - age;
+        // Compare ages just as Duration does: converting back to an absolute time can
+        // round an exact window boundary to just before the oldest sample.
+        var now = this[0].Timestamp;
         for (var i = 1; i < Count; i++)
         {
             var a = this[i];
-            if (a.Timestamp > time)
+            var olderAge = now - a.Timestamp;
+            if (olderAge < age)
             {
                 continue;
             }
 
             var b = this[i - 1];
-            var fraction = (time - a.Timestamp) / (b.Timestamp - a.Timestamp);
+            var newerAge = now - b.Timestamp;
+            var fraction = (olderAge - age) / (olderAge - newerAge);
             return (Vector3D.Lerp(a.Position, b.Position, fraction),
                 Angles.Lerp(a.ViewYawDegrees, b.ViewYawDegrees, fraction), a.Speed + fraction * (b.Speed - a.Speed),
                 a.Velocity is { } va && b.Velocity is { } vb ? Vector3D.Lerp(va, vb, fraction) : null);

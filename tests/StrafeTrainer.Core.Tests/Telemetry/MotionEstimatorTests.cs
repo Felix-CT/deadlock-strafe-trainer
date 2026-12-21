@@ -102,6 +102,21 @@ public sealed class MotionEstimatorTests
     }
 
     [Fact]
+    public void UsesTheOldestReadingAtTheExactFlightWindowBoundary()
+    {
+        var estimator = new MotionEstimator(HeroProfiles.Default);
+        MotionEstimate result = default;
+        for (var i = 0; i <= 18; i++)
+        {
+            var time = (12 + 5 * i) / 1000.0;
+            result = estimator.Update(Reading(i) with { Time = time, InputTime = time });
+        }
+
+        Assert.Equal(MovementState.Airborne, result.State);
+        Assert.Equal(340, result.PreStepVelocity!.Value.Length, 1);
+    }
+
+    [Fact]
     public void SeparatesFlatTravelFromFlightAndRejectsASecondLaunch()
     {
         var estimator = new MotionEstimator(HeroProfiles.Default);

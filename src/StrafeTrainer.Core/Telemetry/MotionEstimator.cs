@@ -63,12 +63,11 @@ public sealed class MotionEstimator
         if (_history.Count != 0)
         {
             var previous = _history[0];
-            var dt = time - previous.Timestamp;
-            if (sequence != _sequence + 1 || dt is <= 0 or > 0.050
+            if (sequence != _sequence + 1 || time <= previous.Timestamp || time > previous.Timestamp + 0.050
                 || sample.Velocity.HasValue != previous.Velocity.HasValue
                 || Math.Abs(Angles.Difference(previous.ViewYawDegrees, sample.ViewYawDegrees)) > 20)
             {
-                ClearHistory(newStream: dt <= 0 || sequence <= _sequence);
+                ClearHistory(newStream: time <= previous.Timestamp || sequence <= _sequence);
             }
         }
 
@@ -102,7 +101,7 @@ public sealed class MotionEstimator
         var span = practice ? 2 * _tick : scalar ? _tick : 0;
         var age = practice ? 0.025 + _tick : Math.Max(0, _tick - lead) + span / 2;
         var phaseError = practice ? 0.005 : 0;
-        var baseline = Math.Max(yawAge + 0.050, age + span / 2 + phaseError);
+        var baseline = Math.Max(yawAge + 0.050, age + phaseError + span / 2);
         if (_history.Duration < baseline || _history.VelocityAt(age, span) is not { } velocity)
         {
             return empty;
