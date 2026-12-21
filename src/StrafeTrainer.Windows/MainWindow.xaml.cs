@@ -218,8 +218,8 @@ public partial class MainWindow : Window
         Status.Text = $"Review  /  {frame.Time - _replay[0].Time:F3} s";
         Counts.Text = $"Reading {index + 1:N0} of {_replay.Length:N0}   /   Capture frame {frame.Sequence:N0}";
         ShowReading(frame.ToSample(), frame.Keys, frame.Confidence);
-        Motion.Text = "No adjacent motion sample";
-        if (index > 0 && frame.TryGetMotion(_replay[index - 1], out var velocity))
+        Motion.Text = "Not enough recent motion";
+        if (SessionFrame.TryGetReplayMotion(_replay.AsSpan(0, index + 1), out var velocity))
         {
             Motion.Text = $"Estimated XY speed {velocity.Length:F1} u/s   /   Heading {velocity.HeadingDegrees:F1}°";
             if (frame.InputUncertain || frame.Keys != _replay[index - 1].Keys)
