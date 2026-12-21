@@ -61,6 +61,26 @@ With speed `v`, signed wish angle `theta`, heading `h` and projection `x = v cos
   interpolation, measurement windows, command timing and model error. Do not apply it as a fixed
   input delay or interpret it as overlay latency.
 
+### Single-jump check
+
+For normal-gravity, near-level jumps like the first-run protocol, append `--single-jumps`:
+
+```powershell
+dotnet run -c Release --file .\tools\Calibrate.cs -- ".\media\practice-example.session.jsonl" --single-jumps
+```
+
+The [jump filter](../src/StrafeTrainer.Core/Telemetry/PracticeJump.cs) looks for a roughly 54-unit
+rise and return (50-61 units on each side within 450 ms), with no stall longer than 50 ms. Within
+300 ms of the apex, height must follow `peak - 400 * dt²` to within five units. This rejects many
+extra impulses, ledges and partial jumps but cannot identify an actual jump button press.
+Only turn windows centered within 220 ms of an accepted apex count toward the fits.
+
+With steady keys and no more than 0.25 degrees of view movement from the apex, the same central
+interval also gives an independent fixed-view check. Each velocity estimate requires a contiguous,
+stable local baseline. With no keys, fit a line to forward speed versus time and report the loss rate.
+With A or D, report median speed projected toward that side. This estimates the cap **only** if
+side speed started below the cap and settled before the measurement interval.
+
 ## First numeric session: Violet
 
 Reported Street Brawl hotfix 2026-12-19, normal settings, no items or buffs. The run mixed jumps,
@@ -93,10 +113,32 @@ below 0.35 units) gave median gravity 799 u/s².
 
 No qualifying turn reached 700 u/s horizontally. Seven locked samples cannot distinguish constant
 from proportional drag; the longest stable no-key period was stationary. Keep the fast cap, transition,
-boosts, drag law and other heroes uncalibrated. For an independent check, repeat the **first run** as
-one recording: three straight jump-and-release coasts, then three jumps per side with the camera fixed,
-then gentle and fast single-key turns each way. Release W at takeoff, use only one jump, land and
-stop between attempts. No build changes, special console settings or manual timestamps needed.
+boosts, drag law and other heroes uncalibrated.
+
+## Controlled follow-up: Violet
+
+Same reported hotfix and normal settings, no items or buffs. The second recording contained 26,642
+readings over 119.70 s, with 1,073 missing capture indices. The single-jump check retained 47 candidate
+arcs, including all nine fixed-view trials. Four unusually high sequences with a second upward impulse
+near 55, 58, 93 and 110 s were excluded. These are inferred from position, not logged jump presses.
+
+| Trial | Results in recording order | Interpretation |
+| --- | --- | --- |
+| Release all movement keys | 82.41, 81.87, 81.57 u/s² | Forward speed loss near 344 u/s. Not evidence for a universal constant drag force. |
+| Hold A without turning | 79.60, 80.17, 79.76 u/s | Settled lateral speed, independent of the yaw-phase fit. |
+| Hold D without turning | 79.42, 80.50, 80.67 u/s | Same plateau on the opposite side. |
+
+The lateral component rose from below the cap. Separately fitting its early rise (10-69 u/s,
+centered displacements spanning at least 36 ms, stable input and at least 50 ms of usable coverage)
+gave 11.97-12.97 u/s per tick across five trials. One trial had insufficient early coverage.
+The single-jump turn analysis gave a median of 12.35 u/s per tick in six spaced accelerating windows,
+and 81.10 u/s cap with 23.56 ms apparent phase across 35 steady turns. The unfiltered 17 accelerating
+windows gave 12.55. These agree with the first recording on approximately 12.5 u/s per tick and
+80 u/s cap, not a universal timing correction. Neither the fixed-camera tests nor the steady turns
+directly measure the maximum-gain angle.
+
+Constant and proportional fits describe the short coasts similarly over this narrow speed range.
+The simulator still omits drag. Its predicted acceleration gain is not net speed gain in the game.
 
 ## Optional controlled runs for fitting constants
 

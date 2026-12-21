@@ -73,6 +73,10 @@ public readonly record struct StrafeObservation(double Time, double Speed, doubl
         return i;
     }
 
+    internal static bool TryStableVelocity(IReadOnlyList<SessionFrame> frames, int i, out Vector3D velocity) =>
+        TryVelocity(frames, i, out velocity, out var start, out var end)
+        && IsContinuous(frames, start, end, frames[i].Keys);
+
     private static bool TryVelocity(IReadOnlyList<SessionFrame> frames, int i, out Vector3D velocity,
         out int start, out int end)
     {
