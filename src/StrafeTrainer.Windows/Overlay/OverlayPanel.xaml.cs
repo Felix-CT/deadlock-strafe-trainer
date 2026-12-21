@@ -101,9 +101,9 @@ public partial class OverlayPanel : UserControl
             text.Append($"\nKeys switched {Math.Abs(offset) * 1000:F0} ms {when} the view turned back (median)");
         }
 
-        if (review.Gaps > 0)
+        if (review.RejectedReads > 0)
         {
-            text.Append($"   /   {review.Gaps} unread frames");
+            text.Append($"   /   {review.RejectedReads} unread frame{(review.RejectedReads == 1 ? string.Empty : "s")}");
         }
 
         if (review.Truncated)

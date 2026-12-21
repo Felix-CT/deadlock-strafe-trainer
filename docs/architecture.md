@@ -139,7 +139,10 @@ WPF frame and applies [OverlayFreshness](../src/StrafeTrainer.Core/Overlay/Overl
 Rejected HUD reads never refresh the timestamp. The 50 ms limit matches the assessor's continuity
 limit. It is applied by age rather than per read because single rejections are common: 17.2% of
 decoded frames in the full movement test below. The capture sequence still counts rejected reads,
-so the estimator sees the gap.
+so the estimator sees the gap. Replay playback applies the same rule, measuring age as the playback
+time since the reading shown; a paused or scrubbed reading is shown as recorded. In the two recorded
+sessions no graded reading was followed by a gap longer than 28.6 ms, so the withdrawal has only been
+exercised by removing readings from a recording.
 
 **Window.** A topmost layered WPF window with `WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`
 added before it is first shown, `ShowActivated = false` and `SWP_NOACTIVATE` on every move. It cannot
@@ -175,8 +178,12 @@ capture sequences at most 50 ms apart and in the same zone at both ends. Over-st
 speed loss both count as over. View turn-backs are reversals of unwrapped yaw beyond 1.5° of
 hysteresis; the initial turn direction is not a reversal. A key switch (left alone to right alone, or back)
 is timed at the midpoint between the last reading on one side and the first on the other, with half
-that span as its uncertainty. Switches and turn-backs are paired one-to-one, in order, when within 0.3 s; unmatched
-counts are kept. The median offset and the start and end speeds are **observed HUD and key timing**,
+that span as its uncertainty. Yaw rises while turning left, so a switch to the right key belongs to a
+yaw peak and a switch to the left key to a trough. In both recorded sessions the view turned toward the
+held key in 98% and 99.96% of 100 ms windows. Each switch, in time order, takes the nearest unmatched
+turn-back toward its new side within 0.3 s. Pairs never cross, and a turn-back nearer the next switch
+toward the same side is left for that switch, so a small aim correction cannot shift later pairs.
+Unmatched counts are kept. Unread frames count every missing capture sequence inside the segment. The median offset and the start and end speeds are **observed HUD and key timing**,
 which includes capture and recognition delay, not the engine's command timing.
 
 **Simulated demo.** [PracticeDemo](../src/StrafeTrainer.Core/Simulation/PracticeDemo.cs) scripts four

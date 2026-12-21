@@ -54,8 +54,10 @@ public sealed class JumpReviewBuilderTests
             builder.Add(Sample(27 + i, 0.180 + i * 0.005, zone: sweet));
         }
 
-        var review = builder.Add(Sample(47, 0.280, MovementState.GroundedOrSliding))!;
-        Assert.Equal(1, review.Gaps);
+        // Three rejected reads in a row are three unread frames, and the interval is not credited.
+        builder.Add(Sample(50, 0.280, zone: sweet));
+        var review = builder.Add(Sample(51, 0.285, MovementState.GroundedOrSliding))!;
+        Assert.Equal(4, review.RejectedReads);
         Assert.Equal(0.100 + 0.005 + 0.095, review.SweetSeconds, 9);
         Assert.Equal(0, review.UnderSeconds);
         Assert.Equal(review.SweetSeconds, review.GradedSeconds);
@@ -115,6 +117,32 @@ public sealed class JumpReviewBuilderTests
         Assert.Equal(0.0975, review.MedianSwitchOffsetSeconds!.Value, 9);
         Assert.Equal(0, review.UnmatchedSwitches);
         Assert.Equal(1, review.UnmatchedReversals);
+    }
+
+    [Fact]
+    public void PairsEachSwitchWithTheNearestReversalTowardItsNewSide()
+    {
+        // A 3° correction while holding left adds a peak at 0.40 s and a trough at 0.45 s before the
+        // real turn-backs at 0.56, 0.84 and 1.12 s, where the keys switch.
+        (int Index, double Yaw)[] knots = [(0, 0), (80, 40), (90, 37), (112, 48), (168, 20), (224, 48), (280, 20)];
+        var builder = new JumpReviewBuilder();
+        for (var i = 0; i <= 280; i++)
+        {
+            var k = Array.FindLastIndex(knots, knot => knot.Index <= i);
+            var (start, end) = (knots[k], knots[Math.Min(k + 1, knots.Length - 1)]);
+            var yaw = end.Index == start.Index
+                ? start.Yaw : start.Yaw + (end.Yaw - start.Yaw) * (i - start.Index) / (end.Index - start.Index);
+            var keys = i < 112 || i is >= 168 and < 224 ? MovementKeys.Left : MovementKeys.Right;
+            builder.Add(Sample(i + 1, i * 0.005, keys: keys, yaw: yaw));
+        }
+
+        var review = builder.Add(Sample(300, 1.45, MovementState.GroundedOrSliding))!;
+        Assert.Equal(3, review.KeySwitches);
+        Assert.Equal(5, review.ReversalCount);
+        Assert.Equal(new[] { 0.56, 0.84, 1.12 }, review.Pairs.Select(p => Math.Round(p.Reversal.Time, 9)));
+        Assert.All(review.Pairs, p => Assert.Equal(p.Switch.Side, p.Reversal.Side));
+        Assert.Equal(-0.0025, review.MedianSwitchOffsetSeconds!.Value, 9);
+        Assert.Equal(2, review.UnmatchedReversals);
     }
 
     [Fact]

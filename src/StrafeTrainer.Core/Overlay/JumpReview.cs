@@ -44,9 +44,13 @@ public enum ReviewEventKind
 /// <param name="Kind">What happened.</param>
 /// <param name="Time">Best estimate in capture seconds.</param>
 /// <param name="UncertaintySeconds">Half-width of the interval the moment must lie in.</param>
-public readonly record struct ReviewEvent(ReviewEventKind Kind, double Time, double UncertaintySeconds);
+/// <param name="Side">
+/// The side a key switch now holds, or the side a reversal now turns toward: 1 for left, −1 for
+/// right, 0 for impulses. Yaw rises while turning left, so a reversal toward the right is a yaw peak.
+/// </param>
+public readonly record struct ReviewEvent(ReviewEventKind Kind, double Time, double UncertaintySeconds, int Side = 0);
 
-/// <summary>A key switch matched with the nearest unmatched turn reversal.</summary>
+/// <summary>A key switch matched with the nearest unmatched reversal toward the same side.</summary>
 /// <param name="Switch">The key switch.</param>
 /// <param name="Reversal">The matched view reversal.</param>
 public readonly record struct SwitchTiming(ReviewEvent Switch, ReviewEvent Reversal)
@@ -94,7 +98,7 @@ public sealed record JumpReview
                 var dt = sample.Time - previous.Time;
                 if (sample.Sequence != previous.Sequence + 1)
                 {
-                    Gaps++;
+                    RejectedReads += Math.Max(sample.Sequence - previous.Sequence - 1, 0);
                 }
                 else if (dt is > 0 and <= MaxCreditedIntervalSeconds && sample.Zone is { } zone && previous.Zone == zone)
                 {
@@ -125,7 +129,7 @@ public sealed record JumpReview
                 if (lastSide is { } last && OverlayFrame.SideOf(last.Keys) == -side)
                 {
                     var half = (sample.Time - last.Time) / 2;
-                    switches.Add(new(ReviewEventKind.KeySwitch, last.Time + half, half));
+                    switches.Add(new(ReviewEventKind.KeySwitch, last.Time + half, half, side));
                 }
 
                 lastSide = sample;
@@ -158,14 +162,17 @@ public sealed record JumpReview
     /// <summary>Key switches, reversals and impulses in time order.</summary>
     public IReadOnlyList<ReviewEvent> Events { get; }
 
-    /// <summary>Key switches paired one-to-one, in order, with reversals within <see cref="PairingWindowSeconds"/>.</summary>
+    /// <summary>
+    /// Key switches paired one-to-one, in time order without crossing, each with the nearest reversal
+    /// toward the same side within <see cref="PairingWindowSeconds"/>.
+    /// </summary>
     public IReadOnlyList<SwitchTiming> Pairs { get; }
 
     /// <summary>Whether the segment exceeded the sample capacity and its end is missing.</summary>
     public bool Truncated { get; }
 
-    /// <summary>Rejected reads inside the segment.</summary>
-    public int Gaps { get; }
+    /// <summary>Capture frames inside the segment whose HUD read was rejected, counted from sequence gaps.</summary>
+    public int RejectedReads { get; }
 
     /// <summary>First sample time.</summary>
     public double StartTime => Samples[0].Time;
@@ -237,7 +244,7 @@ public sealed record JumpReview
             {
                 if (direction > 0)
                 {
-                    result.Add(new(ReviewEventKind.Reversal, highTime, 0));
+                    result.Add(new(ReviewEventKind.Reversal, highTime, 0, -1));
                 }
 
                 (direction, low, lowTime) = (-1, yaw, time);
@@ -246,7 +253,7 @@ public sealed record JumpReview
             {
                 if (direction < 0)
                 {
-                    result.Add(new(ReviewEventKind.Reversal, lowTime, 0));
+                    result.Add(new(ReviewEventKind.Reversal, lowTime, 0, 1));
                 }
 
                 (direction, high, highTime) = (1, yaw, time);
@@ -256,24 +263,40 @@ public sealed record JumpReview
         return result;
     }
 
+    /// <summary>
+    /// Pairs each switch, in time order, with the nearest unmatched reversal toward the side it now
+    /// holds. Pairs never cross, and a reversal nearer the next switch toward the same side is left
+    /// for that switch, so a small view correction cannot shift every later pair.
+    /// </summary>
     private static List<SwitchTiming> Pair(List<ReviewEvent> switches, List<ReviewEvent> reversals)
     {
         var pairs = new List<SwitchTiming>();
-        int s = 0, r = 0;
-        while (s < switches.Count && r < reversals.Count)
+        var from = 0;
+        for (var s = 0; s < switches.Count; s++)
         {
-            var offset = switches[s].Time - reversals[r].Time;
-            if (Math.Abs(offset) <= PairingWindowSeconds)
+            var key = switches[s];
+            ReviewEvent? rival = null;
+            for (var n = s + 1; n < switches.Count && rival is null; n++)
             {
-                pairs.Add(new(switches[s++], reversals[r++]));
+                rival = switches[n].Side == key.Side ? switches[n] : null;
             }
-            else if (offset < 0)
+
+            var best = -1;
+            var bestDistance = double.MaxValue;
+            for (var r = from; r < reversals.Count && reversals[r].Time <= key.Time + PairingWindowSeconds; r++)
             {
-                s++;
+                var distance = Math.Abs(key.Time - reversals[r].Time);
+                if (reversals[r].Side == key.Side && distance <= PairingWindowSeconds && distance < bestDistance
+                    && !(rival is { } next && Math.Abs(next.Time - reversals[r].Time) < distance))
+                {
+                    (best, bestDistance) = (r, distance);
+                }
             }
-            else
+
+            if (best >= 0)
             {
-                r++;
+                pairs.Add(new(key, reversals[best]));
+                from = best + 1;
             }
         }
 

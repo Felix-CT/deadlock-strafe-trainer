@@ -80,7 +80,7 @@ The same panel appears in replays, in the simulated demo and, experimentally, ov
   underneath shows the held key (white left, cyan right). Gold dashed lines are view turn-backs,
   white triangles key switches and magenta triangles movement impulses. The summary gives graded
   time per zone, observed start and end speed, and the median offset between switching keys and
-  turning the view back. All of these are **observed HUD and key timing**, which includes capture
+  turning the view back (each switch is matched to the nearest turn-back toward its new key). All of these are **observed HUD and key timing**, which includes capture
   delay, not the engine's command timing.
 
 A cue is shown only for the current frame's verdict and is never held or faded afterwards. The live
@@ -97,6 +97,7 @@ Open a `.session.jsonl` file with **Review a recording**. Use **Next cue** and *
 jump between the starts of graded turns, or **Play** to watch it in real time. Drag the slider or use
 the arrow keys to inspect nearby readings; scrubbing pauses playback. Seeking backwards gives the
 same feedback as moving forwards, and every frame shows what the live overlay would have shown.
+Playback also withdraws and clears the cue across gaps between readings, as the live overlay does.
 
 - **Turn faster:** your input points too far forward to add speed. Turn farther toward the key you hold.
 - **Maintain this turn:** you are in the useful window, not necessarily at the exact optimum.
