@@ -1,22 +1,22 @@
 # Deadlock Strafe Trainer
 
-A practice tool that teaches **air strafing** in Valve's *Deadlock*. A small overlay shows in real time
-whether you are **under-strafing (lockout)**, in the **sweet spot**, or **over-strafing**, using zone
-boundaries that change with your current speed.
+A Windows practice tool for learning **air strafing** in Valve's *Deadlock*. Explore the angle
+boundaries in a simulator or review recorded turns for **under-strafing (lockout)**, the
+**sweet spot** and **over-strafing**.
 
-> **Status: practice diagnostic.** The simulator, physics model, Windows HUD reader and recording review work.
-> The live angle verdict is not enabled: turning accuracy and movement constants still need calibration.
+> **Status: provisional replay feedback.** Capture shows diagnostics only. There is no live coaching
+> overlay yet. Command timing and turning accuracy still need independent verification.
 
 ## How it works
 
 Deadlock's HUD mods (Panorama) cannot read your view angle, velocity direction or key presses, so the
 trainer runs as a separate Windows program:
 
-1. You enable the game's developer position readout (`cl_showpos`) in a **practice session**
+1. You enable the game's developer position readout (`cl_showpos 2`) in a **practice session**
    (sandbox, hero testing or a private lobby with `sv_cheats 1`).
 2. Windows captures the Deadlock window. Only the position, angle and velocity rows are copied for recognition.
-3. The diagnostic checks these readings and samples movement keys. The planned overlay will compare the
-   input direction to the velocity heading and show speed-dependent zones.
+3. The diagnostic checks these readings and samples movement keys. On replay, it compares your input
+   direction with an estimate of horizontal velocity **before** the movement step.
 
 The trainer is **passive**: it never reads or writes game memory, injects code, or sends input to the game.
 Because `cl_showpos` requires cheats, it only works in practice sessions, not in matchmaking.
@@ -26,7 +26,7 @@ Because `cl_showpos` requires cheats, it only works in practice sessions, not in
 | Path | Contents |
 |------|----------|
 | `src/StrafeTrainer.Core` | Platform-independent logic: strafe physics, telemetry parsing, estimation |
-| `src/StrafeTrainer.Windows` | Windows front end: window capture, keyboard input, WPF overlay |
+| `src/StrafeTrainer.Windows` | Windows front end: window capture, keyboard input, WPF replay and simulator |
 | `tests/StrafeTrainer.Core.Tests` | xUnit tests for the core library |
 | `docs/` | Mechanics derivation, architecture and calibration guides |
 
@@ -55,8 +55,26 @@ accepted/rejected counts. Switching away ends the run. **Stop practice capture**
 layout but reports camera position; the trainer cannot distinguish it automatically.
 
 Check **Save numeric readings and movement keys to this PC** before starting to save a local session.
-The file path appears when you return. **Review a recording** opens a frame slider with observed
-heading, horizontal speed and input angle. These are diagnostic estimates, not coaching verdicts.
+The file path appears when you return.
+
+## Review a recording
+
+Open a `.session.jsonl` file with **Review a recording**. Use **Next cue** and **Previous cue** to
+jump between the starts of graded turns. Drag the slider or use the arrow keys to inspect nearby
+readings. Seeking backwards gives the same feedback as moving forwards.
+
+- **Turn faster:** your input points too far forward to add speed. Turn farther toward the key you hold.
+- **Maintain this turn:** you are in the useful window, not necessarily at the exact optimum.
+- **Turn slower:** ease back toward the useful window. Farther past perpendicular, the model predicts speed loss.
+- **Neutral** means no grade, not a mistake. The display gives the reason. Only steady left-only or
+  right-only airborne turns clearly within 200-430 horizontal u/s qualify.
+
+Recordings do not identify the hero. Review uses the **provisional Default profile**, based on Violet.
+The pre-step angle is signed (positive left, negative right). The `±` value is a timing and rounding
+allowance, not a guarantee. **Model efficiency** compares predicted speed gain with the best possible
+gain for that tick, before drag. The separate **Raw estimate** uses recent displacement without the
+timing correction; it is not graded.
+
 For an offline comparison of steady turns and acceleration across a run, see
 [Analyze a recording](docs/calibration.md#analyze-a-recording).
 
@@ -72,8 +90,8 @@ For an offline comparison of steady turns and acceleration across a run, see
 1. Strafe physics model and simulator
 2. Telemetry check of `cl_showpos` (go/no-go for the live angle needle)
 3. Session recorder and in-game calibration of the movement constants
-4. Keyboard input, live estimator and movement-state detection
-5. Overlay and application wiring
+4. Keyboard input, movement estimation and provisional replay feedback
+5. Gameplay overlay and live application wiring (planned)
 
 ## License
 

@@ -15,10 +15,13 @@
    the resolution, mode and unobstructed left HUD, and try again. No file is created until a frame passes.
 5. Use **Review a recording** and drag the slider or use the arrow keys. Check that XYZ is stationary
    while rotating, the movement labels follow the run, and speed changes during the jumps. Missing
-   motion estimates are expected at rest, at a key change or after a gap. Replay prefers two adjacent
+   motion estimates are expected at rest, at a key change or after a gap. **Raw estimate** prefers two adjacent
    readings. If the latest XY movement is nonzero but below two units, it looks back up to 20 ms for
    two units of travel without crossing missing frames, stops, uncertain inputs or key changes.
    The observed angle uses a recent displacement, not a calibrated pre-tick measurement.
+6. Use **Next cue** to find sustained turns. [Provisional feedback](architecture.md#provisional-turn-feedback)
+   uses a separate estimate of the angle before acceleration. Coasts, fixed-camera strafes and
+   uncertain readings should stay neutral. They can still be useful for calibration.
 
 Logs are opt-in, local and unencrypted under `%LOCALAPPDATA%\StrafeTrainer\Recordings`. The app shows
 the file path. Each `.session.jsonl` contains numeric HUD readings, clocks, a sequence number, match
