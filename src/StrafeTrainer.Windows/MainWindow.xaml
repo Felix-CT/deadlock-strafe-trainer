@@ -1,4 +1,4 @@
-﻿<Window x:Class="StrafeTrainer.Windows.MainWindow"
+<Window x:Class="StrafeTrainer.Windows.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:overlay="clr-namespace:StrafeTrainer.Windows.Overlay"
@@ -55,6 +55,9 @@
       </DockPanel>
       <CheckBox x:Name="Record" Foreground="#F9F4E7" VerticalContentAlignment="Center"
                 Content="Save numeric readings and movement keys to this PC"/>
+      <CheckBox x:Name="ShowOverlay" Foreground="#F9F4E7" VerticalContentAlignment="Center" IsChecked="True"
+                Margin="0,8,0,0" Content="Show the experimental coaching overlay over Deadlock"
+                ToolTip="Provisional cues below the crosshair using the Default profile. The overlay never takes focus or clicks."/>
       <TextBlock TextWrapping="Wrap" Foreground="#C8D4DE" FontSize="13" Margin="0,8,0,0"
                  Text="Reads the HUD and four movement keys while Deadlock is focused. Switching away ends the run. Stop before opening chat or leaving practice."/>
       <TextBox x:Name="FileLocation" Visibility="Collapsed" TextWrapping="Wrap" IsReadOnly="True"

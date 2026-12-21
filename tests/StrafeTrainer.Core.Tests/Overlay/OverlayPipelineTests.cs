@@ -77,6 +77,21 @@ public sealed class OverlayPipelineTests
         Assert.Equal(DemoView.Select(Key), live.Select(Key));
     }
 
+    [Fact]
+    public void LiveFreshnessWithdrawsTheCueThenHides()
+    {
+        var graded = DemoView.First(f => f.IsGraded);
+        Assert.Same(graded, OverlayFreshness.Apply(graded, 0.049));
+        var aging = OverlayFreshness.Apply(graded, 0.051);
+        Assert.NotNull(aging);
+        Assert.False(aging.IsGraded);
+        Assert.Equal(graded.ThetaDegrees, aging.ThetaDegrees);
+        Assert.Null(OverlayFreshness.Apply(graded, 0.25));
+        Assert.Null(OverlayFreshness.Apply(graded, double.NaN));
+        Assert.Null(OverlayFreshness.Apply(graded, -0.001));
+        Assert.Null(OverlayFreshness.Apply(null, 0));
+    }
+
     private static object Key(OverlayFrame frame) => (frame.Sequence, frame.Assessment, frame.Edges,
         frame.LastReview?.StartTime, frame.LastReview?.EndTime, frame.LastReview?.GradedSeconds);
 }

@@ -13,6 +13,7 @@ using StrafeTrainer.Core.Physics;
 using StrafeTrainer.Core.Simulation;
 using StrafeTrainer.Core.Telemetry;
 using StrafeTrainer.Windows.Capture;
+using StrafeTrainer.Windows.Overlay;
 
 namespace StrafeTrainer.Windows;
 
@@ -25,6 +26,7 @@ public partial class MainWindow : Window
     private static readonly string Recordings = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StrafeTrainer", "Recordings");
     private PracticeMonitor? _monitor;
+    private OverlayWindow? _liveOverlay;
     private string? _recordPath;
     private readonly Stopwatch _playClock = new();
     private SessionFrame[] _replay = [];
@@ -78,7 +80,7 @@ public partial class MainWindow : Window
             }
         }
 
-        Preview.IsEnabled = Bindings.IsEnabled = Record.IsEnabled = Open.IsEnabled = Demo.IsEnabled = false;
+        Preview.IsEnabled = Bindings.IsEnabled = Record.IsEnabled = ShowOverlay.IsEnabled = Open.IsEnabled = Demo.IsEnabled = false;
         ClearReplay();
         Counts.Text = "No frames captured";
         Details.Text = "Waiting for movement data";
@@ -97,10 +99,15 @@ public partial class MainWindow : Window
                 return;
             }
 
-            _monitor = new PracticeMonitor(game, _recordPath);
+            var monitor = _monitor = new PracticeMonitor(game, _recordPath, ShowOverlay.IsChecked == true);
             try
             {
-                _monitor.Start(Bindings.Text);
+                monitor.Start(Bindings.Text);
+                if (ShowOverlay.IsChecked == true)
+                {
+                    _liveOverlay = new OverlayWindow(game, () => monitor.Overlay);
+                    _liveOverlay.Show();
+                }
             }
             catch (Exception ex) when (ex is NotSupportedException or COMException or UnauthorizedAccessException
                 or SharpGen.Runtime.SharpGenException or ArgumentException or InvalidOperationException or Win32Exception)
@@ -139,9 +146,11 @@ public partial class MainWindow : Window
     private bool Stop(string status)
     {
         _timer.Stop();
+        _liveOverlay?.Close();
+        _liveOverlay = null;
         var monitor = _monitor;
         _monitor = null;
-        Preview.IsEnabled = Bindings.IsEnabled = Record.IsEnabled = Open.IsEnabled = Demo.IsEnabled = true;
+        Preview.IsEnabled = Bindings.IsEnabled = Record.IsEnabled = ShowOverlay.IsEnabled = Open.IsEnabled = Demo.IsEnabled = true;
         Toggle.Content = "Start practice capture";
         try
         {
