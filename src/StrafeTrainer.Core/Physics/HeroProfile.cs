@@ -44,7 +44,8 @@ public sealed record HeroProfile
 
     /// <summary>
     /// Base air-acceleration budget in u/s² (Source: <c>sv_airaccelerate × wishspeed</c>), before
-    /// <see cref="AirAccelerationMultiplier"/>. Unverified; see <see cref="IsAccelerationCalibrated"/>.
+    /// <see cref="AirAccelerationMultiplier"/>. The initializer preserves the schema v1 fallback
+    /// for files omitting this field; <see cref="HeroProfiles.Default"/> sets the current estimate.
     /// </summary>
     public double AirAcceleration { get; init; } = 3000.0;
 

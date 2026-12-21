@@ -9,7 +9,7 @@ public class StrafeMathTests
 
     private static readonly double[] Speeds = [0, 10, 30, 50, 79, 80, 81, 100, 200, 320, 450, 700, 900, 1500];
     private static readonly double[] Caps = [50, 80, 115.2];
-    private static readonly double[] Accels = [0.5, 10, 46.875, 62.5, 80, 100, 130, 200];
+    private static readonly double[] Accels = [0.5, 10, 12.5, 46.875, 62.5, 80, 100, 130, 200];
 
     /// <summary>
     /// Independent re-implementation of Source's AirAccelerate with a capped wish speed, used as

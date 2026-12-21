@@ -30,7 +30,8 @@ public partial class AngleLab : Window
         Draw();
     }
 
-    private HeroProfile Profile => Hero.SelectedIndex == 0 ? HeroProfiles.Default : HeroProfiles.Celeste;
+    private HeroProfile Profile => Hero.SelectedItem is ComboBoxItem { Content: string hero }
+        ? HeroProfiles.ForHero(hero) : HeroProfiles.Default;
 
     private void SetOptimal(object sender, RoutedEventArgs args) =>
         Angle.Value = new AirStrafeModel(Profile).EdgesAt(Speed.Value).OptimalDegrees;
@@ -39,7 +40,20 @@ public partial class AngleLab : Window
     {
         var speed = Speed.Value;
         var theta = Angle.Value;
-        var sim = new AirStrafeSimulator(Profile, AirStrafeSimulator.InitialState(speed));
+        var profile = Profile;
+        var evidence = "Provisional: tested only on Violet at 200-430 u/s";
+        if (profile == HeroProfiles.Violet)
+        {
+            evidence = speed is >= 200 and <= 430
+                ? "Violet practice estimate" : "Provisional outside Violet's 200-430 u/s trials";
+        }
+        else if (profile == HeroProfiles.Celeste)
+        {
+            evidence = "Provisional: Celeste multipliers untested";
+        }
+
+        ModelNote.Text = $"{evidence}. One simulated tick, no drag. Not a live reading.";
+        var sim = new AirStrafeSimulator(profile, AirStrafeSimulator.InitialState(speed));
         var edges = sim.Model.EdgesAt(speed);
         var keys = Side.SelectedIndex == 0 ? MovementKeys.Left : MovementKeys.Right;
         var tick = sim.Step(StrafeControllers.HoldAngle(theta, keys)(sim.State));

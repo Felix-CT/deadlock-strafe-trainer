@@ -42,9 +42,10 @@ dotnet run --project .\src\StrafeTrainer.Windows -c Release --no-build
 **Without Deadlock:** choose **Explore strafe angles**. Change speed, angle, side and hero to see how
 one simulated tick affects speed. The circle shows velocity (white), facing (gold) and input (cyan).
 The detail bar magnifies the sweet spot: white marks your input, gold the proposed optimum, and darker
-blue the speed-loss region. These are predictions, not measured game constants. The
-[first practice measurements](docs/calibration.md#first-numeric-session-violet) suggest the simulator
-overestimates acceleration at ordinary speeds.
+blue the speed-loss region. Default and Violet now predict 12.5 u/s of acceleration per tick based on
+[two Violet practice recordings](docs/calibration.md#controlled-follow-up-violet). Other heroes and
+speeds outside the 200-430 u/s analysis range are provisional. Celeste uses untested multipliers.
+The preview shows acceleration before drag, not net speed gain in the game.
 
 **With Deadlock:**
 Use borderless 2560x1440 at native resolution. In Hero Testing, enable `cl_showpos 2` and close

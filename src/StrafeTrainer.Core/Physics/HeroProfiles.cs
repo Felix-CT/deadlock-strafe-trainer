@@ -2,8 +2,8 @@ namespace StrafeTrainer.Core.Physics;
 
 /// <summary>Built-in hero profiles.</summary>
 /// <remarks>
-/// Every hero uses <see cref="Default"/> except Celeste, whose air control, air acceleration and
-/// gravity differ (deadlock.wiki). Calibrated profiles loaded from JSON should replace these.
+/// Violet supplies the provisional ordinary-speed estimate. Celeste applies community multipliers;
+/// all other heroes use the default extrapolation.
 /// </remarks>
 public static class HeroProfiles
 {
@@ -14,15 +14,26 @@ public static class HeroProfiles
     public const double DashJumpAirControlBoost = 1.3;
 
     /// <summary>
-    /// Profile shared by all heroes without special air movement. The caps come from the convar
-    /// dump; the threshold speed and the acceleration budget are unverified.
+    /// Provisional estimate for heroes without special air movement. The acceleration was
+    /// measured only on Violet at ordinary speeds, not across the fast-cap transition.
     /// </summary>
     public static HeroProfile Default { get; } = new()
     {
         Hero = "Default",
-        Source = "Convars citadel_aircontrol_speed_slow/fast, sv_airaccelerate, sv_gravity; "
-            + "threshold speed from community videos; acceleration budget assumes sv_airaccelerate 10 × wishspeed 300.",
+        AirAcceleration = 800,
+        Source = "Provisional for untested heroes. Violet practice logs at 200-430 u/s support "
+            + "12.5 u/s per tick at 64 Hz and a slow cap of 80. Fast cap and transition unverified.",
         Confidence = ProfileConfidence.Hypothesis,
+    };
+
+    /// <summary>Measured hero and patch for the default estimate; not a full-speed calibration.</summary>
+    public static HeroProfile Violet { get; } = Default with
+    {
+        Hero = "Violet",
+        GameBuild = "Street Brawl Hotfix - 12-19-2026",
+        CheckedOn = new DateOnly(2026, 12, 20),
+        Source = "Two normal-settings practice runs without items. Ordinary-speed estimate only; "
+            + "high speeds, temporary boosts and drag remain provisional.",
     };
 
     /// <summary>
@@ -32,7 +43,7 @@ public static class HeroProfiles
     public static HeroProfile Celeste { get; } = Default with
     {
         Hero = "Celeste",
-        Source = "Default profile with deadlock.wiki multipliers: air control ×1.44, air acceleration ×1.10, gravity ×0.75.",
+        Source = "Provisional Violet baseline with untested deadlock.wiki multipliers: air control ×1.44, air acceleration ×1.10, gravity ×0.75.",
         AirControlMultiplier = 1.44,
         AirAccelerationMultiplier = 1.10,
         GravityScale = 0.75,
@@ -40,7 +51,15 @@ public static class HeroProfiles
 
     /// <summary>Gets the built-in profile for a hero name (case-insensitive).</summary>
     /// <param name="hero">The hero name.</param>
-    /// <returns><see cref="Celeste"/> for Celeste, otherwise <see cref="Default"/>.</returns>
-    public static HeroProfile ForHero(string hero) =>
-        string.Equals(hero?.Trim(), Celeste.Hero, StringComparison.OrdinalIgnoreCase) ? Celeste : Default;
+    /// <returns>The named profile when available, otherwise <see cref="Default"/>.</returns>
+    public static HeroProfile ForHero(string hero)
+    {
+        var name = hero?.Trim();
+        if (string.Equals(name, Violet.Hero, StringComparison.OrdinalIgnoreCase))
+        {
+            return Violet;
+        }
+
+        return string.Equals(name, Celeste.Hero, StringComparison.OrdinalIgnoreCase) ? Celeste : Default;
+    }
 }
