@@ -169,13 +169,16 @@ from ~10° at 450 u/s to ~3° at 900 u/s, which sets the accuracy the telemetry 
 | Slow cap `C` | 80 u/s | Convar dump | `citadel_aircontrol_speed_slow 80` |
 | Fast cap `C` | 50 u/s | Convar dump | `citadel_aircontrol_speed_fast 50` |
 | Cap threshold | ~700 u/s | Unverified | Community videos; deadlock.wiki mentions 450 u/s; step vs blend unknown |
-| `A` | 46.875 (default) | **Unverified** | `10 × 300 / 64`; alternative 62.5 from `citadel_min_accel_speed 400` |
+| `A` | 46.875 (simulator); ~12.5 observed at ordinary speeds | **Unverified** | First Violet session favors `10 × 80 / 64` over `10 × 300 / 64` or `10 × 400 / 64` |
 | Air drag | `citadel_air_drag_min 0.2` | Unknown form | Slows add drag (`citadel_slow_air_drag_penalty_scale 0.5`); default profile drag is 0 |
 | Gravity | 800 u/s² | Convar dump | `sv_gravity 800` |
 | Celeste | ×1.44 air control, ×1.10 air accel, ×0.75 gravity | Community | deadlock.wiki |
 | Dash-jump | ×1.3 air control, temporary | Unverified | Reported in a patch note |
 
-The [calibration procedure](calibration.md) describes how to collect evidence for `A`, the threshold and drag.
+The [Violet measurements](calibration.md#first-numeric-session-violet) suggest a materially different
+optimum: at 370 u/s with cap 80, `A = 12.5` predicts 79.49° instead of 84.86° for `A = 46.875`.
+These are pre-step model angles, not targets for the raw replay angle. The simulator's original
+hypotheses remain in place pending controlled runs.
 
 ### What depends on `A`
 

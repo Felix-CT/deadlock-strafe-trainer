@@ -37,6 +37,34 @@ public sealed class SessionRecorderTests : IDisposable
     }
 
     [Theory]
+    [InlineData(0.005, true)]
+    [InlineData(0.012, false)]
+    public void ReplayUsesRecentTravelWhenOneFrameIsTooShort(double interval, bool expected)
+    {
+        var middle = _first with { Sequence = 2, Time = 10 + interval, X = 1.5, Z = 2 };
+        var end = _first with { Sequence = 3, Time = 10 + 2 * interval, X = 3, Z = 4, Speed = 400 };
+        Assert.False(end.TryGetMotion(middle, out _));
+        Assert.Equal(expected, SessionFrame.TryGetReplayMotion([_first, middle, end], out var velocity));
+        if (expected)
+        {
+            Assert.Equal(240, velocity.X, 6);
+        }
+    }
+
+    [Fact]
+    public void ReplayDoesNotFillGapsOrExtrapolateThroughStopsAndReversals()
+    {
+        var middle = _first with { Sequence = 2, Time = 10.005, X = 1.5 };
+        var end = _first with { Sequence = 3, Time = 10.01, X = 3 };
+        Assert.True(SessionFrame.TryGetReplayMotion([_first, middle, end], out _));
+        Assert.False(SessionFrame.TryGetReplayMotion([_first, middle, end with { Sequence = 4 }], out _));
+        Assert.False(SessionFrame.TryGetReplayMotion([_first, middle with { InputUncertain = true }, end], out _));
+        Assert.False(SessionFrame.TryGetReplayMotion([_first, middle with { Keys = MovementKeys.Right }, end], out _));
+        Assert.False(SessionFrame.TryGetReplayMotion([_first, middle with { Speed = 0 }, end], out _));
+        Assert.False(SessionFrame.TryGetReplayMotion([_first, middle, end, end with { Sequence = 4, Time = 10.015 }], out _));
+    }
+
+    [Theory]
     [InlineData("{}")]
     [InlineData("null")]
     [InlineData("truncated")]

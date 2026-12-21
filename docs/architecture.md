@@ -69,6 +69,12 @@ equal Z, displacement >=2 units and time difference <=25 ms. At about 21 s, A wa
 was turning left, but the uncorrected angle was near 76° while estimated horizontal speed increased.
 That conflicts with a simple 80 u/s lockout model at this speed. Do not infer cap or yaw lag from this alone.
 
+In the [first numeric session](calibration.md#first-numeric-session-violet), a short multi-frame
+baseline increased replay's available uncalibrated angles from 4,483 to 14,144 of 17,187 readings
+with stable directional input. For A or D alone, availability rose from 2,454 to 7,271 of 8,684.
+All 5,336 original adjacent motion estimates were unchanged. Availability is not accuracy: the
+displacement averages past movement and is not paired to the engine's pre-step command.
+
 **Not established:** <=1° bias and RMS during turns at 500 u/s, <=50 ms p95 input-to-display latency,
 and actual game CPU/GPU impact. On the controlled window, WGC `SystemRelativeTime` occasionally led
 the callback's performance-counter time by about 7 ms. Keep the clocks separate; subtracting them

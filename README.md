@@ -42,7 +42,9 @@ dotnet run --project .\src\StrafeTrainer.Windows -c Release --no-build
 **Without Deadlock:** choose **Explore strafe angles**. Change speed, angle, side and hero to see how
 one simulated tick affects speed. The circle shows velocity (white), facing (gold) and input (cyan).
 The detail bar magnifies the sweet spot: white marks your input, gold the proposed optimum, and darker
-blue the speed-loss region. These are predictions, not measured game constants.
+blue the speed-loss region. These are predictions, not measured game constants. The
+[first practice measurements](docs/calibration.md#first-numeric-session-violet) suggest the simulator
+overestimates acceleration at ordinary speeds.
 
 **With Deadlock:**
 Use borderless 2560x1440 at native resolution. In Hero Testing, enable `cl_showpos 2` and close
@@ -54,6 +56,8 @@ layout but reports camera position; the trainer cannot distinguish it automatica
 Check **Save numeric readings and movement keys to this PC** before starting to save a local session.
 The file path appears when you return. **Review a recording** opens a frame slider with observed
 heading, horizontal speed and input angle. These are diagnostic estimates, not coaching verdicts.
+For an offline comparison of steady turns and acceleration across a run, see
+[Analyze a recording](docs/calibration.md#analyze-a-recording).
 
 ## Documentation
 
