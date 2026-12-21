@@ -39,6 +39,12 @@ Requires the .NET 10 SDK (pinned in `global.json`) on Windows 10 2004 or later.
 dotnet run --project .\src\StrafeTrainer.Windows -c Release --no-build
 ```
 
+**Without Deadlock:** choose **Explore strafe angles**. Change speed, angle, side and hero to see how
+one simulated tick affects speed. The circle shows velocity (white), facing (gold) and input (cyan).
+The detail bar magnifies the sweet spot: white marks your input, gold the proposed optimum, and darker
+blue the speed-loss region. These are predictions, not measured game constants.
+
+**With Deadlock:**
 Use borderless 2560x1440 at native resolution. In Hero Testing, enable `cl_showpos 2` and close
 the console. Check the four movement letters (forward, left, back, right; default `WASD`).
 Click **Start practice capture**, switch to Deadlock, then return to see the last run's

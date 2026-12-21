@@ -38,5 +38,7 @@
             Background="#79E1C6" BorderThickness="0" Foreground="#102129" FontWeight="SemiBold" Margin="0,16,0,0"/>
     <Button x:Name="Open" Content="Review a recording" Click="OpenReplay" Padding="12,8"
             Background="#D4DFE3" BorderThickness="0" Foreground="#102129" Margin="0,8,0,0"/>
+    <Button x:Name="Preview" Content="Explore strafe angles   /   Offline simulator" Click="OpenPreview" Padding="12,8"
+            Background="#D4DFE3" BorderThickness="0" Foreground="#102129" Margin="0,8,0,0"/>
   </StackPanel>
 </Window>
