@@ -192,8 +192,9 @@ identifies which command produced each visible change in velocity.
 | Speed-loss edge | Yes |
 | Turn-rate hint, efficiency % | Yes |
 
-Until `HeroProfile.IsAccelerationCalibrated` is true, the overlay labels outputs that depend on `A` as
-**uncalibrated**.
+While `HeroProfile.IsAccelerationCalibrated` is false, treat outputs that depend on `A` as
+**uncalibrated**. [Recording review](../README.md#review-a-recording) labels its feedback provisional
+and withholds efficiency on neutral frames.
 
 ## 7. Hero profiles
 

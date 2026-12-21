@@ -50,7 +50,8 @@ object per accepted capture. `Sequence` counts all attempted reads; gaps indicat
 the WGC timestamp and `InputTime` the movement observation clock in seconds. The position, wrapped yaw,
 two original speed fields, weakest glyph match and movement flags are stored without images. Opening
 a file validates each row and its order. Scrubbing uses the captured values rather than current inputs.
-No motion is shown over a missing frame, a gap above 50 ms or horizontal displacement below two units.
+The raw diagnostic requires two units of horizontal displacement without a missing frame or gap above
+50 ms. Its [short lookback](calibration.md#first-run-no-physics-changes) is distinct from the estimator below.
 
 ## Streaming estimator
 
@@ -104,6 +105,13 @@ overlap, discontinuity, reversal or other loss of evidence immediately clears bo
 Efficiency is `clamp(predicted gain / best modeled gain, 0, 1)` for that frame, **not** measured
 net acceleration or a percentage of the jump. A sweet-spot cue need not mean maximum efficiency.
 
+On opening a recording, [the review window](../src/StrafeTrainer.Windows/MainWindow.xaml.cs) runs
+one fresh estimator and assessor in capture order on a worker thread. Sessions contain no hero
+metadata, so review uses the provisional Default profile, not the hero selected in Angle Lab. Each
+frame has one stored result. Cue navigation indexes the first frame of each uninterrupted graded zone.
+Seeking never advances the estimator, and future observations cannot change an earlier verdict.
+Starting a capture or loading another recording discards the review. Live capture remains diagnostic only.
+
 ## Measurements and limits
 
 Local Release checks using the supplied full movement test, 2560x1440 at 120 fps, about 203 seconds:
@@ -133,8 +141,21 @@ displacement averages past movement and is not paired to the engine's pre-step c
 lead, and 0.003° for vector 120 fps with a known 10 ms lead. Each absolute bias was below 0.03°.
 These test the estimator with known timing, **not** the game or the provisional HUD phase.
 
+Replaying the two Violet sessions with the Default profile gave the following coverage. Feedback
+columns count readings, not ticks; a cue can span several readings, and a jump can have several cues.
+
+| Session | Readings | Turn faster | Maintain | Turn slower | Distinct cue starts |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mixed | 21,248 | 41 | 252 | 65 | 26 |
+| Controlled | 26,642 | 12 | 294 | 111 | 28 |
+
+All nine fixed-view controls and all four [suspected second launches](calibration.md#controlled-follow-up-violet)
+in the controlled session remained neutral. The latter check covers 55.43-56.75, 58.13-59.45,
+92.72-94.06 and 110.43-111.75 seconds from the first reading. These are checks on when the trainer
+withholds feedback, not independent labels for the turns it grades.
+
 **Not established:** <=1° bias and RMS during turns at 500 u/s, <=50 ms p95 input-to-display latency,
 and actual game CPU/GPU impact. On the controlled window, WGC `SystemRelativeTime` occasionally led
 the callback's performance-counter time by about 7 ms. Keep the clocks separate; subtracting them
-directly is not an end-to-end latency measurement. Verify against synchronized game data before grading
-strafes. When the readout disappears or confidence is insufficient, no verdict should be shown.
+directly is not an end-to-end latency measurement. Verify against synchronized game data before
+presenting these estimates as calibrated coaching.
