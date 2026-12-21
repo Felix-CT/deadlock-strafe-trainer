@@ -106,11 +106,83 @@ Efficiency is `clamp(predicted gain / best modeled gain, 0, 1)` for that frame, 
 net acceleration or a percentage of the jump. A sweet-spot cue need not mean maximum efficiency.
 
 On opening a recording, [the review window](../src/StrafeTrainer.Windows/MainWindow.xaml.cs) runs
-one fresh estimator and assessor in capture order on a worker thread. Sessions contain no hero
-metadata, so review uses the provisional Default profile, not the hero selected in Angle Lab. Each
-frame has one stored result. Cue navigation indexes the first frame of each uninterrupted graded zone.
-Seeking never advances the estimator, and future observations cannot change an earlier verdict.
-Starting a capture or loading another recording discards the review. Live capture remains diagnostic only.
+one fresh [OverlayPipeline](../src/StrafeTrainer.Core/Overlay/OverlayPipeline.cs) in capture order
+on a worker thread. Sessions contain no hero metadata, so review uses the provisional Default profile,
+not the hero selected in Angle Lab. Each frame has one stored result. Cue navigation indexes the first
+frame of each uninterrupted graded zone. Seeking and playback never advance the pipeline, and future
+observations cannot change an earlier verdict. Starting a capture or loading another recording
+discards the review.
+
+### Coaching overlay
+
+[OverlayPipeline](../src/StrafeTrainer.Core/Overlay/OverlayPipeline.cs) chains the estimator, the
+assessor and the jump review. Replays, the simulated demo and live capture all use it, so a replayed
+frame shows exactly what the live overlay would have shown. Each
+[OverlayFrame](../src/StrafeTrainer.Core/Overlay/OverlayFrame.cs) carries only that frame's verdict.
+Tone, highlight, score and cue text all derive from the current assessment. There is no hold or fade
+of an earlier cue; a neutral frame shows the dial and needle in grey with its reason.
+[CoachingText](../src/StrafeTrainer.Core/Overlay/CoachingText.cs) holds the wording for both the
+overlay and the replay details.
+
+**Live path.** With the overlay enabled, [PracticeMonitor](../src/StrafeTrainer.Windows/Capture/PracticeMonitor.cs)
+runs a Default-profile pipeline on the capture thread for every accepted reading. It publishes the
+frame and a QPC timestamp as one immutable volatile record. Jump reviews copy their samples before
+publication. The [overlay window](../src/StrafeTrainer.Windows/Overlay/OverlayWindow.cs) polls once per
+WPF frame and applies [OverlayFreshness](../src/StrafeTrainer.Core/Overlay/OverlayFreshness.cs):
+
+| Age of last accepted reading | Shown |
+| --- | --- |
+| up to 50 ms | the frame as published |
+| over 50 ms and under 250 ms | the measurement, with the cue withdrawn ("Waiting for fresh HUD data") |
+| 250 ms or more, unknown, capture failed, Deadlock not focused | nothing |
+
+Rejected HUD reads never refresh the timestamp. The 50 ms limit matches the assessor's continuity
+limit. It is applied by age rather than per read because single rejections are common: 17.2% of
+decoded frames in the full movement test below. The capture sequence still counts rejected reads,
+so the estimator sees the gap.
+
+**Window.** A topmost layered WPF window with `WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`
+added before it is first shown, `ShowActivated = false` and `SWP_NOACTIVATE` on every move. It cannot
+take focus or receive clicks. It is sized in device pixels from the game's client rectangle:
+
+- height `0.28 × client height`, with width set by the panel's 440:414 aspect ratio;
+- centered horizontally, with its top `0.09 × client height` below the client center.
+
+At 2560x1440 that is 428x403 pixels at (1066, 850). A `Viewbox` scales the panel, so Windows display
+scaling does not affect its size. The window is hidden by content opacity rather than
+show/hide, and is placed again only when the client rectangle changes. Windows Graphics Capture records
+only the game window, so the overlay cannot enter the OCR crop. A headless harness confirmed:
+
+- the extended styles;
+- placement over a moving window;
+- hiding when minimized or without data;
+- that showing and moving the overlay never changed the foreground window.
+
+It does not test Deadlock itself: whether a topmost window changes the game's presentation mode or
+latency has not been measured. Exclusive fullscreen is not supported.
+
+**Jump review.** [JumpReviewBuilder](../src/StrafeTrainer.Core/Overlay/JumpReview.cs) opens a segment
+on the first airborne frame. It closes the segment on:
+
+- grounded or sliding;
+- time going backwards;
+- a gap of 0.1 s or more between accepted readings;
+- inconclusive readings continuing more than 0.3 s past the last airborne or impulse evidence.
+
+The segment ends at the last airborne or impulse frame, and impulse tails are kept. It is published
+only if the airborne span is at least 0.15 s. Graded time is credited only between consecutive
+capture sequences at most 50 ms apart and in the same zone at both ends. Over-strafing and predicted
+speed loss both count as over. View turn-backs are reversals of unwrapped yaw beyond 1.5° of
+hysteresis; the initial turn direction is not a reversal. A key switch (left alone to right alone, or back)
+is timed at the midpoint between the last reading on one side and the first on the other, with half
+that span as its uncertainty. Switches and turn-backs are paired one-to-one, in order, when within 0.3 s; unmatched
+counts are kept. The median offset and the start and end speeds are **observed HUD and key timing**,
+which includes capture and recognition delay, not the engine's command timing.
+
+**Simulated demo.** [PracticeDemo](../src/StrafeTrainer.Core/Simulation/PracticeDemo.cs) scripts four
+jumps (under, sweet spot, over and mixed), each after a short ground run, with 200 fps readings, 2-decimal
+rounding and timing jitter. It is deterministic and used by the tests. The UI labels it
+**SIMULATED / NOT GAME DATA**; it shows what the cues look like, not how accurate they are.
 
 ## Measurements and limits
 
