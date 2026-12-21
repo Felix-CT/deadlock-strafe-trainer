@@ -1,4 +1,4 @@
-# Practice telemetry: go for recording, not yet for live verdicts
+# Practice telemetry: recording and provisional replay estimates
 
 The 2560x1440 recordings support a numeric reader without `cl_pdump`. They do not provide independent
 per-tick velocity, command yaw or key timestamps. Do not treat plausible angles as calibrated feedback.
@@ -52,6 +52,42 @@ two original speed fields, weakest glyph match and movement flags are stored wit
 a file validates each row and its order. Scrubbing uses the captured values rather than current inputs.
 No motion is shown over a missing frame, a gap above 50 ms or horizontal displacement below two units.
 
+## Streaming estimator
+
+[MotionEstimator](../src/StrafeTrainer.Core/Telemetry/MotionEstimator.cs) consumes one accepted
+frame at a time. Use one instance per stream, pass the original capture indices, and call `Reset`
+when ending the stream. There is no access to future samples or dependency on playback speed.
+It retains at most 64 readings. A missing index, non-increasing clock, gap over 50 ms, switch of
+readout type, yaw jump over 20 degrees or glyph score below 0.65 breaks the history. Confidence is
+a filter, not a probability. Input must be at most 10 ms old, not from the future, and stable
+through the pairing interval. Changes restart that interval, not the physical jump.
+
+[MovementStateClassifier](../src/StrafeTrainer.Core/Telemetry/MovementStateClassifier.cs) treats
+45 ms of flat height as ground or sliding. To recognize flight it compares vertical velocities
+over the last 30 ms and the 30 ms ending 60 ms earlier. Their difference must match 60 ms of
+profile gravity within 20%. For scalar speed the velocity estimate uses the displacement direction
+and the midpoint's displayed speed, not distance divided by capture time. Very short or implausible
+displacements give no evidence. A sudden velocity change discards the old arc. Large horizontal
+kicks or launches over 350 vertical u/s veto flight for up to 1 or 1.5 seconds respectively, ending
+earlier on clear ground. This veto survives dropped readings; an impulse that was never observed
+can still be missed. The states are inferences, not game flags.
+
+### Pairing yaw with pre-step movement
+
+For interpolated simulator samples with a known yaw lead, pair yaw with vector velocity **one
+tick earlier** on the movement clock. When yaw leads by more than one tick, use an older yaw
+rather than extrapolating velocity. Scalar simulator positions integrate the end-of-tick XY
+velocity, so use the preceding tick's displacement ending at that earlier time.
+
+For recorded scalar HUD data, test a different hypothesis from the
+[steady-turn fits](calibration.md#controlled-follow-up-violet). For a command displayed at `t`,
+take the displacement centered at `t - phase - tick`, spanning two ticks. The extra tick selects
+pre-step rather than post-step velocity. Compare phases of 20, 25 and 30 ms; use 25 ms for the
+central estimate and include the endpoint deviations, rounding and a 2 u/s speed allowance in
+the uncertainty check. This is an engineering margin, not a confidence interval. The apparent
+phase is **not** subtracted from input timestamps and is not measured input or display latency.
+The raw replay displacement remains a separate, uncorrected diagnostic.
+
 ## Measurements and limits
 
 Local Release checks using the supplied full movement test, 2560x1440 at 120 fps, about 203 seconds:
@@ -74,6 +110,12 @@ baseline increased replay's available uncalibrated angles from 4,483 to 14,144 o
 with stable directional input. For A or D alone, availability rose from 2,454 to 7,271 of 8,684.
 All 5,336 original adjacent motion estimates were unchanged. Availability is not accuracy: the
 displacement averages past movement and is not paired to the engine's pre-step command.
+
+[Synthetic tests](../tests/StrafeTrainer.Core.Tests/Telemetry/MotionEstimatorTests.cs) at constant
+500 u/s with 2-decimal rounding, 35 ms common latency, 1.5 ms frame jitter and a yaw wrap gave
+0.055° RMS for scalar 120 fps with a known 25 ms yaw lead, 0.040° for scalar 240 fps without a
+lead, and 0.003° for vector 120 fps with a known 10 ms lead. Each absolute bias was below 0.03°.
+These test the estimator with known timing, **not** the game or the provisional HUD phase.
 
 **Not established:** <=1° bias and RMS during turns at 500 u/s, <=50 ms p95 input-to-display latency,
 and actual game CPU/GPU impact. On the controlled window, WGC `SystemRelativeTime` occasionally led
