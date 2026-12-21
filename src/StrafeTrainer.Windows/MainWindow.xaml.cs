@@ -67,7 +67,7 @@ public partial class MainWindow : Window
             }
         }
 
-        Bindings.IsEnabled = Record.IsEnabled = Open.IsEnabled = false;
+        Preview.IsEnabled = Bindings.IsEnabled = Record.IsEnabled = Open.IsEnabled = false;
         ReplayPanel.Visibility = FileLocation.Visibility = Visibility.Collapsed;
         _replay = [];
         Counts.Text = "No frames captured";
@@ -131,7 +131,7 @@ public partial class MainWindow : Window
         _timer.Stop();
         var monitor = _monitor;
         _monitor = null;
-        Bindings.IsEnabled = Record.IsEnabled = Open.IsEnabled = true;
+        Preview.IsEnabled = Bindings.IsEnabled = Record.IsEnabled = Open.IsEnabled = true;
         Toggle.Content = "Start practice capture";
         try
         {
@@ -165,6 +165,8 @@ public partial class MainWindow : Window
             + $"Yaw   {s.ViewYawDegrees:F2}    3D speed   {s.Speed:F2} u/s\n"
             + $"Keys  {keys}    Match   {confidence:F2}";
     }
+
+    private void OpenPreview(object sender, RoutedEventArgs args) => new AngleLab { Owner = this }.ShowDialog();
 
     private async void OpenReplay(object sender, RoutedEventArgs args)
     {
