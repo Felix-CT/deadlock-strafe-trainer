@@ -69,6 +69,24 @@ public sealed class StrafeAssessorTests
         }
     }
 
+    [Theory]
+    [InlineData(700)]
+    [InlineData(900)]
+    [InlineData(1500)]
+    public void FastOptimumIsGradableButAnUncertainLockoutEdgeIsNot(double speed)
+    {
+        var assessor = new StrafeAssessor(HeroProfiles.Default);
+        var edges = new AirStrafeModel(HeroProfiles.Default).EdgesAt(speed);
+        var turn = Turn(edges.OptimalDegrees) with { PreStepVelocity = new Vector2D(speed, 0) };
+        Assert.Equal(StrafeFeedback.Settling, assessor.Update(turn).Feedback);
+        var result = assessor.Update(turn with { Time = 0.050 });
+        Assert.Equal(StrafeFeedback.Maintain, result.Feedback);
+        Assert.True(result.Estimated);
+        Assert.Equal(1, result.Efficiency!.Value, 1e-9);
+        var overlap = turn with { Time = 0.060, ThetaDegrees = edges.LockoutDegrees + 0.05 };
+        Assert.Equal(StrafeFeedback.UncertainAngle, assessor.Update(overlap).Feedback);
+    }
+
     [Fact]
     public void SpeedConfidenceNeedsTheFullIntervalAndAnActualLockout()
     {

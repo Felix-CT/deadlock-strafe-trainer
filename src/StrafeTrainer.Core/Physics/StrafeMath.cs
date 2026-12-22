@@ -15,7 +15,8 @@ namespace StrafeTrainer.Core.Physics;
 /// <para>
 /// Each tick adds <c>s = max(0, min(A, C − x))</c> along the wish direction, so
 /// <c>Δ(v²) = s·(2x + s)</c>. The angle must be measured against the velocity from the start of
-/// the tick; measuring it after the tick shifts an optimal input exactly onto the lockout edge.
+/// the tick. With <c>0 &lt; A &lt; C &lt; v</c>, an optimal input reaches this tick's cap. Measured
+/// after the tick it appears on the lockout edge, or inside lockout if the next cap is lower.
 /// </para>
 /// </remarks>
 public static class StrafeMath

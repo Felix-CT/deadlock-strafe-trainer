@@ -13,11 +13,14 @@ public class AirStrafeSimulatorTests
         return simulator.Run(ticks, controller(simulator.Model));
     }
 
-    [Fact]
-    public void OptimalAngleGainsMaxSpeedEveryTickAndBeatsPerpendicular()
+    [Theory]
+    [InlineData(450)]
+    [InlineData(675)]
+    [InlineData(900)]
+    public void OptimalAngleGainsMaxSpeedEveryTickAndBeatsPerpendicular(double speed)
     {
-        var optimal = Run(HeroProfiles.Default, 450, 64, m => StrafeControllers.HoldOptimal(m, MovementKeys.Left));
-        var perpendicular = Run(HeroProfiles.Default, 450, 64, _ => StrafeControllers.HoldAngle(90, MovementKeys.Left));
+        var optimal = Run(HeroProfiles.Default, speed, 64, m => StrafeControllers.HoldOptimal(m, MovementKeys.Left));
+        var perpendicular = Run(HeroProfiles.Default, speed, 64, _ => StrafeControllers.HoldAngle(90, MovementKeys.Left));
 
         foreach (var tick in optimal)
         {

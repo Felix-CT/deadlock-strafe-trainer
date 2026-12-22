@@ -6,10 +6,10 @@ namespace StrafeTrainer.Core.Telemetry;
 /// <summary>Grades sustained turns above the air-control cap without smoothing across movement or input changes.</summary>
 public sealed class StrafeAssessor
 {
-    /// <summary>Lowest horizontal speed covered by the Violet calibration recordings, in u/s.</summary>
+    /// <summary>Lower bound of the original Violet control range, in horizontal u/s.</summary>
     public const double CalibratedMinSpeed = 200;
 
-    /// <summary>Highest horizontal speed covered by the Violet calibration recordings, in u/s.</summary>
+    /// <summary>Upper bound of the original Violet control range, in horizontal u/s.</summary>
     public const double CalibratedMaxSpeed = 430;
 
     private readonly AirStrafeModel _model;
@@ -74,7 +74,7 @@ public sealed class StrafeAssessor
             return Neutral(motion, StrafeFeedback.UncertainAngle);
         }
 
-        // Every speed above the cap is graded; outside the recorded range the model is extrapolated.
+        // The vent trials inform the high-speed curve, not the accuracy of individual cues.
         var low = speed - motion.SpeedError;
         var high = speed + motion.SpeedError;
         var estimated = low < CalibratedMinSpeed || high > CalibratedMaxSpeed;
@@ -110,10 +110,8 @@ public sealed class StrafeAssessor
             _confirmed = false;
         }
 
-        // Enter a zone only half a degree inside its bounds. A confirmed cue can approach
-        // an edge, but must disappear immediately if the uncertainty interval touches it.
-        var margin = motion.AngleErrorDegrees + (_confirmed ? 0 : 0.5);
-        if (!Inside(step.Zone, low, Math.Abs(theta), margin) || !Inside(step.Zone, high, Math.Abs(theta), margin))
+        if (!Inside(step.Zone, low, Math.Abs(theta), motion.AngleErrorDegrees)
+            || !Inside(step.Zone, high, Math.Abs(theta), motion.AngleErrorDegrees))
         {
             return Neutral(motion, StrafeFeedback.UncertainAngle);
         }
@@ -123,7 +121,7 @@ public sealed class StrafeAssessor
             return new(motion, StrafeFeedback.Settling, Estimated: estimated);
         }
 
-        var maximum = StrafeMath.MaxSpeedGain(speed, _model.Profile.CapAt(speed), _model.Profile.AccelPerTick);
+        var maximum = StrafeMath.MaxSpeedGain(speed, _model.Profile.CapAt(speed), _model.Profile.AccelPerTickAt(speed));
         if (!(maximum > 0))
         {
             return Neutral(motion, StrafeFeedback.UncertainAngle);
@@ -139,7 +137,7 @@ public sealed class StrafeAssessor
         return new(motion, cue, step.Zone, Math.Clamp(step.SpeedGain / maximum, 0, 1), estimated);
     }
 
-    private bool Inside(StrafeZone zone, double speed, double angle, double margin)
+    private bool Inside(StrafeZone zone, double speed, double angle, double error)
     {
         var edges = _model.EdgesAt(speed);
         if (!edges.HasLockout)
@@ -149,10 +147,15 @@ public sealed class StrafeAssessor
 
         const double perpendicular = StrafeZoneEdges.PerpendicularDegrees;
         var loss = edges.SpeedLossDegrees ?? double.PositiveInfinity;
+        var entry = _confirmed ? 0 : 0.5;
+        var margin = error + entry;
+        // At high speed the optimum itself can be less than 0.5 degrees from lockout.
+        // Limit only the extra entry clearance on that edge, never the measurement error.
+        var sweetEntry = error + Math.Min(entry, (edges.OptimalDegrees - edges.LockoutDegrees) / 2);
         return zone switch
         {
             StrafeZone.Lockout => angle + margin < edges.LockoutDegrees,
-            StrafeZone.SweetSpot => angle - margin > edges.LockoutDegrees && angle + margin < perpendicular,
+            StrafeZone.SweetSpot => angle - sweetEntry > edges.LockoutDegrees && angle + margin < perpendicular,
             StrafeZone.OverStrafe => angle - margin > perpendicular && angle + margin < loss,
             StrafeZone.SpeedLoss => angle - margin > loss,
             _ => false,

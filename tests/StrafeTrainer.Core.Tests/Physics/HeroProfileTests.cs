@@ -1,3 +1,4 @@
+using StrafeTrainer.Core.Geometry;
 using StrafeTrainer.Core.Physics;
 
 namespace StrafeTrainer.Core.Tests.Physics;
@@ -41,13 +42,36 @@ public class HeroProfileTests
         }
     }
 
+    [Theory]
+    [InlineData(650, 70, 2.5, StrafeZone.SweetSpot)]
+    [InlineData(700, 60, 5, StrafeZone.SweetSpot)]
+    [InlineData(750, 55, 2.5, StrafeZone.SweetSpot)]
+    [InlineData(900, -5, 7.8125, StrafeZone.SpeedLoss)]
+    public void FastTurnsUseBothTheBlendedCapAndTheReducedAcceleration(
+        double speed, double projection, double added, StrafeZone zone)
+    {
+        var angle = Angles.ToDegrees(Math.Acos(projection / speed));
+        foreach (var profile in new[] { HeroProfiles.Default, HeroProfiles.Violet })
+        {
+            var model = new AirStrafeModel(profile);
+            var tick = model.Evaluate(speed, angle);
+            Assert.Equal(added, tick.AddedSpeed, 1e-9);
+            Assert.Equal(zone, tick.Zone);
+            Assert.Equal(zone, model.Classify(speed, -angle));
+            Assert.Equal(tick.NewSpeed, model.Step(new Vector2D(speed, 0), Vector2D.FromYaw(angle)).Length, 1e-9);
+        }
+    }
+
     [Fact]
     public void ExistingJsonDoesNotAcquireTheNewBuiltInEstimate()
     {
         var legacy = HeroProfileJson.Deserialize("""{"hero":"Legacy","schemaVersion":1}""");
-        var custom = HeroProfileJson.Deserialize("""{"hero":"Custom","airAcceleration":960}""");
+        var custom = HeroProfileJson.Deserialize(
+            """{"hero":"Custom","airAcceleration":960,"airControl":{"blendWidth":200}}""");
         Assert.Equal(46.875, legacy.AccelPerTick);
         Assert.Equal(15, custom.AccelPerTick);
+        Assert.Equal(StrafeZone.Lockout, new AirStrafeModel(legacy).Classify(700, 85));
+        Assert.Equal(15, new AirStrafeModel(custom).Evaluate(900, 90).AddedSpeed, 1e-9);
     }
 
     [Fact]
@@ -55,6 +79,7 @@ public class HeroProfileTests
     {
         var boosted = HeroProfiles.Celeste.WithAirControlBoost(HeroProfiles.DashJumpAirControlBoost);
         Assert.Equal(80 * 1.44 * 1.3, boosted.CapAt(450), 1e-9);
+        Assert.Equal(7.8125 * 1.10, new AirStrafeModel(boosted).Evaluate(900, 90).AddedSpeed, 1e-9);
     }
 
     [Fact]

@@ -6,9 +6,8 @@ namespace StrafeTrainer.Core.Physics;
 /// </summary>
 /// <remarks>
 /// The game exposes the two caps as <c>citadel_aircontrol_speed_slow</c> (80) and
-/// <c>citadel_aircontrol_speed_fast</c> (50). The speed where the fast cap takes over is not a convar.
-/// Community videos put it around 700 u/s; whether the change is a hard step or a blend is
-/// unverified. Set <see cref="BlendWidth"/> to 0 for a step.
+/// <c>citadel_aircontrol_speed_fast</c> (50). Violet practice turns support a blend from 600 to
+/// 800 horizontal u/s. Built-in profiles opt into it; zero <see cref="BlendWidth"/> keeps a step.
 /// </remarks>
 public sealed record AirControlCurve
 {

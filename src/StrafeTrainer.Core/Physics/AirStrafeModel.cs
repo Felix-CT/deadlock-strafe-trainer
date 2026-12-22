@@ -25,14 +25,14 @@ public sealed class AirStrafeModel
     /// <param name="speed">Horizontal speed in u/s.</param>
     /// <returns>The zone edges using the cap for that speed.</returns>
     public StrafeZoneEdges EdgesAt(double speed) =>
-        StrafeMath.ComputeEdges(speed, Profile.CapAt(speed), Profile.AccelPerTick);
+        StrafeMath.ComputeEdges(speed, Profile.CapAt(speed), Profile.AccelPerTickAt(speed));
 
     /// <summary>Classifies an angle at a horizontal speed.</summary>
     /// <param name="speed">Horizontal speed at the start of the tick, in u/s.</param>
     /// <param name="thetaDegrees">Angle from the velocity heading to the wish direction.</param>
     /// <returns>The zone.</returns>
     public StrafeZone Classify(double speed, double thetaDegrees) =>
-        StrafeMath.Classify(speed, thetaDegrees, Profile.CapAt(speed), Profile.AccelPerTick);
+        StrafeMath.Classify(speed, thetaDegrees, Profile.CapAt(speed), Profile.AccelPerTickAt(speed));
 
     /// <summary>
     /// Evaluates one tick of air acceleration from a speed and an angle. Drag is not included.
@@ -41,7 +41,7 @@ public sealed class AirStrafeModel
     /// <param name="thetaDegrees">Signed angle from the velocity heading to the wish direction.</param>
     /// <returns>The tick outcome.</returns>
     public AirStepResult Evaluate(double speed, double thetaDegrees) =>
-        StrafeMath.Step(speed, thetaDegrees, Profile.CapAt(speed), Profile.AccelPerTick);
+        StrafeMath.Step(speed, thetaDegrees, Profile.CapAt(speed), Profile.AccelPerTickAt(speed));
 
     /// <summary>
     /// Advances a horizontal velocity by one airborne tick: air acceleration with the cap for the
@@ -52,8 +52,9 @@ public sealed class AirStrafeModel
     /// <returns>The horizontal velocity at the end of the tick.</returns>
     public Vector2D Step(Vector2D velocity, Vector2D wishDirection)
     {
+        var speed = velocity.Length;
         var accelerated = StrafeMath.Accelerate(
-            velocity, wishDirection, Profile.CapAt(velocity.Length), Profile.AccelPerTick);
+            velocity, wishDirection, Profile.CapAt(speed), Profile.AccelPerTickAt(speed));
         if (Profile.AirDragPerSecond <= 0.0)
         {
             return accelerated;

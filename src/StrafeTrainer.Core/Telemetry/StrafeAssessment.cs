@@ -46,9 +46,9 @@ public enum StrafeFeedback
 /// <param name="Zone">Confirmed model zone, otherwise null.</param>
 /// <param name="Efficiency">Fraction of the model's maximum one-tick speed gain, clamped to [0, 1], excluding drag.</param>
 /// <param name="Estimated">
-/// True when the speed interval leaves the calibrated range
+/// True when the speed interval leaves the original controlled range
 /// (<see cref="StrafeAssessor.CalibratedMinSpeed"/> to <see cref="StrafeAssessor.CalibratedMaxSpeed"/>),
-/// so the zone edges are extrapolated from the model.
+/// even if later practice turns support the provisional model at that speed.
 /// </param>
 public readonly record struct StrafeAssessment(MotionEstimate Motion, StrafeFeedback Feedback,
     StrafeZone? Zone = null, double? Efficiency = null, bool Estimated = false);
