@@ -18,8 +18,9 @@ s = max(0, min(A, C − x))        speed added along ŵ this tick
 v⃗' = v⃗ + s·ŵ                     new horizontal velocity
 ```
 
-`A` is the per-tick acceleration budget (Source: `sv_airaccelerate × wishspeed / tickrate`). Vertical
-velocity is unaffected (gravity is applied separately).
+`A` is the per-tick acceleration budget (Source: `sv_airaccelerate × wishspeed / tickrate`).
+Both `C` and `A` use the **horizontal speed before the tick**. Vertical velocity is unaffected
+by the strafe (gravity is applied separately).
 
 The trick of air strafing: `C` limits only the velocity **along ŵ**, not the total speed. If `ŵ` points
 almost sideways to your velocity, `x` is small, so the engine keeps adding speed. Turning the camera keeps
@@ -69,14 +70,14 @@ The trainer shows the angle `|θ|` against mirrored zones (left and right of the
 ### Lockout edge (under-strafing), `θ_lock = acos(C / v)`
 
 If `x ≥ C` then `s = 0`: the tick adds **nothing** and the velocity does not turn. That happens when
-`v·cosθ ≥ C`, i.e. `|θ| < acos(C / v)`.
+`v·cosθ ≥ C`, i.e. `|θ| ≤ acos(C / v)` when `v ≥ C`.
 
 - When `v ≤ C` there is no lockout cone (`θ_lock = 0`).
 - This edge depends only on `C` and `v`, **not on `A`**, so it is reliable even before `A` is calibrated.
 
 ### Perpendicular, 90°
 
-From `θ_lock` up to 90° every angle gains speed. This is the **sweet spot** (green). Past 90° the wish
+With a positive budget, angles above `θ_lock` through 90° gain speed. This is the **sweet spot** (green). Past 90° the wish
 direction points partly backwards. The trainer calls that **over-strafing** (blue): it turns the velocity
 faster but gains little or loses speed.
 
@@ -118,14 +119,17 @@ camera at about `δ × 64` degrees per second. It equals the ideal camera turn r
 
 ## 4. Sampling phase (why the angle must use start-of-tick velocity)
 
-After an optimal tick the **same** wish direction lands exactly on the new lockout edge:
+With no drag and `0 < A < C < v`, an optimal tick puts the **same** wish direction at the
+cap used for that tick:
 
 ```
-x' = v⃗'·ŵ = x + s = (C − A) + A = C        →   θ' = acos(C / v')  =  θ_lock(v')
+x' = v⃗'·ŵ = x + s = (C − A) + A = C(v)        →   θ' = acos(C(v) / v')
 ```
 
-Example (`v = 450`, `C = 80`, `A = 46.875`): `θ_opt = 85.78°`. The velocity turns `5.89°`, so the same
-input now reads `θ' = 79.89°`, which is exactly the new lockout edge.
+When the cap stays constant this is exactly the new lockout edge. If the cap falls as speed
+increases, `x'` is already **above** the next cap. For example, an optimal tick at 700 u/s
+with the Default profile reaches 65 u/s along the input direction and about 700.87 u/s
+overall. The next tick's cap is only 64.87 u/s.
 
 If the estimator paired the current key/yaw with the velocity measured **after** the tick, perfect strafing
 would flicker red. The estimator must pair each input with the velocity at the **start** of the tick it
@@ -134,23 +138,29 @@ applies to. This is pinned by the regression test
 
 ## 5. Reference values
 
-Default profile, step cap (80 below 700 u/s, 50 at and above). Angles are `|θ|`. Turn rate is `δ × 64`.
+The [Violet vent and jump runs](calibration.md#vent-and-jump-runs-violet) support the following
+provisional model for Default and Violet at 64 Hz:
 
-**`A = 12.5`** (provisional built-in estimate: `800 / 64`). No drag. Values outside 200-430 u/s
-are extrapolations, including the assumption that `A` stays constant when the cap changes. The
-trainer grades those speeds but marks the cue "estimated speed".
+```
+C(v) = 80 − 30 × clamp((v − 600) / 200, 0, 1)
+A(v) = 10 × C(v) / 64
+```
 
-| v (u/s) | C | Lockout | Optimal | Loss | Green width | Gain/tick at θ_opt | δ at θ_opt | Turn rate |
-|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| 100 | 80 | 36.87° | 47.55° | 93.58° | 53.13° | 8.83 | 4.86° | 311°/s |
-| 200 | 80 | 66.42° | 70.28° | 91.79° | 23.58° | 4.56 | 3.30° | 211°/s |
-| 320 | 80 | 75.52° | 77.82° | 91.12° | 14.48° | 2.87 | 2.17° | 139°/s |
-| 370 | 80 | 77.51° | 79.49° | 90.97° | 12.49° | 2.48 | 1.89° | 121°/s |
-| 450 | 80 | 79.76° | 81.37° | 90.80° | 10.24° | 2.04 | 1.57° | 100°/s |
-| 600 | 80 | 82.34° | 83.54° | 90.60° | 7.66° | 1.53 | 1.18° | 76°/s |
-| 700 | 50 | 85.90° | 86.93° | 90.51° | 4.10° | 0.78 | 1.02° | 65°/s |
-| 900 | 50 | 86.82° | 87.61° | 90.40° | 3.18° | 0.61 | 0.79° | 51°/s |
-| 1200 | 50 | 87.61° | 88.21° | 90.30° | 2.39° | 0.46 | 0.60° | 38°/s |
+Angles are `|θ|`. Turn rate is `δ × 64`. Gain excludes drag. The trainer still marks turns
+outside 200-430 u/s **estimated speed**; the speed sweep did not establish command timing.
+
+| v (u/s) | C | A | Lockout | Optimal | Loss | Green width | Gain/tick at θ_opt | δ at θ_opt | Turn rate |
+|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| 100 | 80 | 12.5 | 36.87° | 47.55° | 93.58° | 53.13° | 8.83 | 4.86° | 311°/s |
+| 200 | 80 | 12.5 | 66.42° | 70.28° | 91.79° | 23.58° | 4.56 | 3.30° | 211°/s |
+| 320 | 80 | 12.5 | 75.52° | 77.82° | 91.12° | 14.48° | 2.87 | 2.17° | 139°/s |
+| 370 | 80 | 12.5 | 77.51° | 79.49° | 90.97° | 12.49° | 2.48 | 1.89° | 121°/s |
+| 450 | 80 | 12.5 | 79.76° | 81.37° | 90.80° | 10.24° | 2.04 | 1.57° | 100°/s |
+| 600 | 80 | 12.5 | 82.34° | 83.54° | 90.60° | 7.66° | 1.53 | 1.18° | 76°/s |
+| 700 | 65 | 10.15625 | 84.67° | 85.51° | 90.42° | 5.33° | 0.87 | 0.83° | 53°/s |
+| 800 | 50 | 7.8125 | 86.42° | 86.98° | 90.28° | 3.58° | 0.45 | 0.56° | 36°/s |
+| 900 | 50 | 7.8125 | 86.82° | 87.31° | 90.25° | 3.18° | 0.40 | 0.50° | 32°/s |
+| 1200 | 50 | 7.8125 | 87.61° | 87.99° | 90.19° | 2.39° | 0.30 | 0.37° | 24°/s |
 
 **`A = 62.5`** (earlier alternative for comparison, not supported by the Violet trials)
 
@@ -170,17 +180,17 @@ from ~10° at 450 u/s to ~3° at 900 u/s, which sets the accuracy the telemetry 
 | Tick rate | 64 Hz | Confirmed | 2025-02-25 patch notes (60 → 64) |
 | `sv_airaccelerate` | 10 | Convar dump | May be outdated |
 | Slow cap `C` | 80 u/s | Supported for Violet | `citadel_aircontrol_speed_slow 80` and six fixed-view trials |
-| Fast cap `C` | 50 u/s | Convar dump | `citadel_aircontrol_speed_fast 50` |
-| Cap threshold | ~700 u/s | Unverified | Community videos; deadlock.wiki mentions 450 u/s; step vs blend unknown |
-| `A` | 12.5 u/s per tick | Provisional | Two Violet sessions support `800 / 64`; this does not prove that acceleration scales with the cap |
+| Fast cap `C` | 50 u/s | Supported for Violet | `citadel_aircontrol_speed_fast 50`; median 50.18 on 13 fast turn windows |
+| Cap transition | Linear, 600-800 horizontal u/s | Provisional | [Vent trials](calibration.md#vent-and-jump-runs-violet) favor a blend over a step at 450 or 700 |
+| `A` | 12.5 down to 7.8125 u/s per tick | Provisional | Median 7.79 above the blend, versus 12.42 in the mostly normal run |
 | Air drag | `citadel_air_drag_min 0.2` | Unknown form | Slows add drag (`citadel_slow_air_drag_penalty_scale 0.5`); default profile drag is 0 |
 | Gravity | 800 u/s² | Convar dump | `sv_gravity 800` |
 | Celeste | ×1.44 air control, ×1.10 air accel, ×0.75 gravity | Community | deadlock.wiki |
-| Dash-jump | ×1.3 air control, temporary | Unverified | Reported in a patch note |
+| Dash-jump | ×1.3 air control, temporary | Not enabled | [Later turns do not resolve the first part of the jump](calibration.md#dash-boost-still-unresolved) |
 
 The [Violet measurements](calibration.md#controlled-follow-up-violet) suggest a materially different
 optimum: at 370 u/s with cap 80, `A = 12.5` predicts 79.49° instead of 84.86° for `A = 46.875`.
-These are pre-step model angles, not targets for the raw replay angle. Neither recording directly
+These are pre-step model angles, not targets for the raw replay angle. No recording directly
 identifies which command produced each visible change in velocity.
 
 ### What depends on `A`
@@ -212,9 +222,10 @@ multipliers to that baseline. Other hero names fall back to Default. Example:
   "source": "Default profile with deadlock.wiki multipliers ...",
   "confidence": "hypothesis",
   "tickRate": 64,
-  "airControl": { "slowCap": 80, "fastCap": 50, "thresholdSpeed": 700, "blendWidth": 0 },
+  "airControl": { "slowCap": 80, "fastCap": 50, "thresholdSpeed": 700, "blendWidth": 200 },
   "airControlMultiplier": 1.44,
   "airAcceleration": 800,
+  "scaleAccelerationWithCap": true,
   "airAccelerationMultiplier": 1.1,
   "isAccelerationCalibrated": false,
   "airDragPerSecond": 0,
@@ -225,9 +236,12 @@ multipliers to that baseline. Other hero names fall back to Default. Example:
 
 - `C = airControl.CapAt(v) × airControlMultiplier`. Assumption: the hero multiplier scales the caps but
   not the threshold speed.
-- `A = airAcceleration × airAccelerationMultiplier / tickRate`.
-- Built-ins specify `airAcceleration` explicitly. Existing JSON values are respected; schema v1
-  files omitting it still fall back to 3000 u/s². Use 800 to opt into the new baseline.
+- `AccelPerTick = airAcceleration × airAccelerationMultiplier / tickRate` is the slow-speed budget.
+  With `scaleAccelerationWithCap: true`, `AccelPerTickAt(v)` multiplies it by
+  `airControl.CapAt(v) / airControl.slowCap`. This uses the base curve, so a cap-only multiplier
+  does not also boost acceleration.
+- Schema v1 files omitting `scaleAccelerationWithCap` keep a constant budget, even with a blended
+  cap. An omitted `airAcceleration` still falls back to 3000 u/s².
 - `blendWidth > 0` blends linearly between the caps across `thresholdSpeed ± blendWidth/2`.
 - Loading rejects newer schema versions and out-of-range values.
 

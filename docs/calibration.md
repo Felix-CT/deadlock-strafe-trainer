@@ -49,7 +49,7 @@ inconsistent displacement and implausible vertical acceleration. The gravity gat
 selects possible ballistic arcs; it cannot independently measure gravity or rule out abilities.
 This uses **future** readings, unlike replay scrubbing or a live estimator.
 
-The [analysis command](../tools/Calibrate.cs) restricts fits to 200-430 horizontal u/s and spaces
+By default the [analysis command](../tools/Calibrate.cs) fits only 200-430 horizontal u/s and spaces
 centers by at least 170 ms within each comparison. Multiple observations can still belong to one jump.
 With speed `v`, signed wish angle `theta`, heading `h` and projection `x = v cos(theta)`:
 
@@ -63,6 +63,28 @@ With speed `v`, signed wish angle `theta`, heading `h` and projection `x = v cos
   the slope estimates an **apparent phase** under the first-order small-angle model. It can absorb
   interpolation, measurement windows, command timing and model error. Do not apply it as a fixed
   input delay or interpret it as overlay latency.
+
+### High-speed check
+
+For a speed sweep, use `--speed-sweep` instead of `--single-jumps`. This compares the built-in
+Default profile with the earlier hypotheses without changing any settings:
+
+```powershell
+dotnet run -c Release --file .\tools\Calibrate.cs -- ".\media\practice-example.session.jsonl" --speed-sweep
+```
+
+- **Cap:** use partial turns with `x > 40`, heading rate above 10 degrees/s toward the key,
+  heading and view rates within 8 degrees/s, and applied acceleration below 7 u/s per tick.
+  Estimate `C = x - 0.027 * sqrt(v² - x²) * yawRate` with yaw rate in radians/s. The 27 ms phase
+  comes from the earlier ordinary-speed run, not a fit to the fast turns.
+- **Budget:** use separate turns with `-200 < x < -5` and yaw rate above 5 degrees/s toward the
+  key. Negative projection leaves room to apply the full budget. Use the heading-based acceleration
+  estimate above, not the change in scalar speed.
+
+The command spaces each measure by 170 ms before grouping by XY speed. It reports medians, means
+and mean absolute error (MAE) against each observation at its own speed, not the middle of a band.
+Fewer than three observations are reported as insufficient. These are window counts, not independent
+jumps. Wall contact and launches can still affect a window that passes the gravity check.
 
 ### Single-jump check
 
@@ -114,9 +136,8 @@ independent validation of the engine formula. Separately, fitting parabolas to 3
 400 ms height traces (continuous readings, downward curvature above 200 u/s², RMS height residual
 below 0.35 units) gave median gravity 799 u/s².
 
-No qualifying turn reached 700 u/s horizontally. Seven locked samples cannot distinguish constant
-from proportional drag; the longest stable no-key period was stationary. Keep the fast cap, transition,
-boosts, drag law and other heroes uncalibrated.
+No qualifying turn in this recording reached 700 u/s horizontally. Seven locked samples cannot
+distinguish constant from proportional drag; the longest stable no-key period was stationary.
 
 ## Controlled follow-up: Violet
 
@@ -143,19 +164,52 @@ directly measure the maximum-gain angle.
 Constant and proportional fits describe the short coasts similarly over this narrow speed range.
 The simulator still omits drag. Its predicted acceleration gain is not net speed gain in the game.
 
-## Requested recordings: high speed and dash jumps
+## Vent and jump runs: Violet
 
-The overlay now grades speeds outside 200-430 u/s, marked "estimated speed", and the arc after a
-double jump or dash. Two kinds of normal-settings Violet recording, saved with **Save numeric readings
-and movement keys to this PC**, would test those extrapolations:
+Three runs on 2026-12-21, same reported Street Brawl hotfix, normal gravity and time, no items or
+movement buffs. Peak XY is the highest horizontal speed in a qualifying single-key window, not
+the HUD's 3D speed or an estimate of the maximum possible speed.
 
-| Recording | Action | What it tests |
-| --- | --- | --- |
-| High speed | Reach 450-1000 horizontal u/s (for example by chaining slides and jumps), then hold A or D alone with a fixed view for half a second in clear air. Repeat at a few speeds, then add steady strafes. | The cap threshold (700 versus 450 u/s, step versus blend) and whether `A` stays 12.5 u/s per tick. |
-| Dash jumps | Dash-jump, then hold A or D alone with a fixed view until landing. Repeat with plain jumps at a similar speed for comparison. | The reported temporary ×1.3 air control after a dash, and how long it lasts. |
+| Run | Duration | Accepted | Missing indices | Of accepted, input uncertain | Peak XY (u/s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Vent launches | 157.92 s | 32,145 | 1,791 (5.28%) | 1,542 | 1,541 |
+| Dash jumps | 66.47 s | 13,918 | 386 (2.70%) | 736 | 661 |
+| Mostly normal jumps | 46.78 s | 9,927 | 130 (1.29%) | 442 | 460 |
 
-Note in the file name or a message which segments are which. Fixed-view plateaus measure the cap
-without relying on turn timing.
+The mostly normal run reproduced the ordinary-speed fit: cap 79.97 u/s and apparent phase 27.03 ms
+on 86 spaced turns, median acceleration 12.423 u/s per tick on 20 windows. The single-jump check
+retained 23 near-level arcs. The [speed sweep](#high-speed-check) on the vent run gave:
+
+| Vent XY speed | Median cap (n) | Cap MAE: step 450 / step 700 / blend | Median budget (n) | Budget MAE: fixed 12.5 / scaled |
+| --- | ---: | ---: | ---: | ---: |
+| 200 to <430 | 79.46 (7) | 0.46 / 0.46 / 0.46 | Insufficient (2) | - |
+| 430 to <600 | 80.04 (19) | 27.30 / 1.10 / 1.10 | 12.365 (5) | 0.27 / 0.27 |
+| 600 to <800 | 59.82 (17) | 11.43 / 6.74 / 0.74 | 10.307 (6) | 2.52 / 0.11 |
+| 800 and up | 50.18 (13) | 1.00 / 1.00 / 1.00 | 7.790 (30) | 4.94 / 0.38 |
+
+Caps are in u/s and budgets in u/s per tick. A search over linear blends in 10 u/s increments
+favored **80 through 600 horizontal u/s, falling to 50 at 800**. On the 49 cap windows at or above
+430 u/s, MAE was 0.95 u/s using XY speed versus 6.48 using 3D speed. The first half alone favored
+the same blend; on the nine later windows it gave 0.92 u/s MAE versus 2.54 for the 700 step.
+Those nine alone favored 610-810, so the exact endpoints are uncertain.
+The separate budget windows support `A = 10 * C / 64`, including about 7.81 above the blend.
+These are estimates from one high-speed session, not engine constants or independently timed
+pre-step labels. Coaching outside 200-430 u/s still says **estimated speed**.
+
+### Dash boost still unresolved
+
+Five clear launches in the dash run followed about 635 u/s of travel and rose about 109 units.
+The first A-only or D-only input came roughly 0.20-0.38 s after takeoff and the camera turned.
+The first usable turn centers came 0.29-0.47 s after takeoff. The speed sweep found only three
+cap windows above 600 u/s, with 0.79 u/s MAE for the unboosted model. For example, at 26.53 s
+the estimated cap was 74.25 u/s at 650.3 horizontal u/s, close to the unboosted 72.46 rather
+than 94.20 with the reported ×1.3 multiplier. That does **not** rule out a shorter boost just after launch.
+The logs contain movement directions but no dash or jump button events. No boost is applied automatically.
+
+For an optional follow-up, dash straight ahead, release W at takeoff and immediately hold **only A**
+until landing, without moving the mouse. Repeat with D. Aim for three clear trials per side, then
+repeat with ordinary jumps. Pause between attempts, avoid walls and extra jumps, and note the order.
+One numeric recording is enough. A fixed view separates the lateral speed plateau from yaw timing.
 
 ## Optional controlled runs for fitting constants
 
@@ -168,7 +222,7 @@ took effect. Stop the trainer before opening the console. Start a new recording 
 | --- | --- | --- |
 | Coasting | Normal gravity; release all keys in free flight. Repeat with `citadel_air_drag_min 0`. | XY speed decay, not total speed while falling. |
 | Slow cap | If supported, set `sv_gravity 0`, `citadel_air_drag_min 0` and `host_timescale 0.3`. From a free-air start with no horizontal motion, hold W with a fixed view. | Settled projection along W; exclude takeoff, floor and wall contact. |
-| Fast cap | Start at varied horizontal speeds below, within and above 450–700 u/s. Hold one sideways direction without turning, in clear air. | Settled velocity projected onto that direction, testing a step versus a blend. |
+| Fast cap | Start at varied horizontal speeds below, within and above 600–800 u/s. Hold one sideways direction without turning, in clear air. | Settled velocity projected onto that direction, independently checking the provisional blend. |
 | Acceleration | Repeat the fixed-view test at the original acceleration and with only `sv_airaccelerate` reduced. Separately vary `citadel_min_accel_speed` if supported. | Initial projected speed increments before the cap, not wall-clock frames per jump. |
 | Exceptions | Repeat a baseline with crouch, then separately with Celeste. | Changes to drag, cap, acceleration and gravity. |
 

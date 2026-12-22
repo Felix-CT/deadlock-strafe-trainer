@@ -44,10 +44,10 @@ dotnet run --project .\src\StrafeTrainer.Windows -c Release --no-build
 **Without Deadlock:** choose **Explore strafe angles**. Change speed, angle, side and hero to see how
 one simulated tick affects speed. The circle shows velocity (white), facing (gold) and input (cyan).
 The detail bar magnifies the sweet spot: white marks your input, gold the proposed optimum, and darker
-blue the speed-loss region. Default and Violet now predict 12.5 u/s of acceleration per tick based on
-[two Violet practice recordings](docs/calibration.md#controlled-follow-up-violet). Other heroes and
-speeds outside the 200-430 u/s analysis range are provisional; the overlay still grades those speeds
-but marks the cue **estimated speed**. Celeste uses untested multipliers.
+blue the speed-loss region. Default and Violet use a [provisional model based on Violet practice
+runs](docs/calibration.md#vent-and-jump-runs-violet). Between 600 and 800 horizontal u/s the
+air-control cap falls gradually from 80 to 50 u/s and the acceleration budget from 12.5 to
+7.81 u/s per tick. Celeste uses untested multipliers.
 The preview shows acceleration before drag, not net speed gain in the game.
 
 **With Deadlock:**
@@ -95,10 +95,11 @@ The panel is always in one of four modes, so it changes only when the feedback d
 | **Verdict** | From landing until the next flight's first cue | **Mostly sweet spot**, **Mostly under-strafing** or **Mostly over-strafing** when one zone has at least half of the graded time, otherwise **Mixed strafing**; **Too little graded strafing** under 0.1 s |
 | **Neutral** | Nothing to grade and no verdict yet | **No grade** and a reason; a new reason replaces the old one only after it persists for 0.15 s |
 
-Feedback is not limited to jumps from the ground. Any steady one-key turn in free flight is graded
-once 90 ms of readings fit a gravity arc, rising or falling: a fall from a ledge, the arc after a
-double jump or dash, and every speed above the 80 u/s cap. Turns outside the 200-430 u/s calibration
-range say **estimated speed**. Ramps, lifts and the push of a dash itself stay ungraded.
+Feedback is not limited to jumps from the ground. Once 90 ms of readings fit a gravity arc, the
+trainer can grade steady A-only or D-only turns above the air-control cap. This includes falling
+from a ledge and the arc after a double jump or dash. Turns outside the original
+200-430 u/s control range still say **estimated speed**. Ramps, lifts and the push of a dash itself
+stay ungraded. The trainer does not assume a temporary dash-jump boost.
 
 The live overlay turns a live cue into a held one 50 ms after the last accepted HUD reading and hides
 after 250 ms, when capture fails or when Deadlock is not focused. It uses the Default profile at a

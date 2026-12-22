@@ -75,7 +75,7 @@ physical jump.
 45 ms of flat height as ground or sliding. To recognize flight it compares vertical velocities
 over the last 30 ms and the 30 ms ending 60 ms earlier, so it needs 90 ms of history. Their
 difference must match 60 ms of profile gravity within 20%, and horizontal speed may change by at
-most twice what air control can add in 60 ms plus 20 u/s. For scalar speed the velocity estimate
+most twice the profile's maximum acceleration budget over 60 ms plus 20 u/s. For scalar speed the velocity estimate
 uses the displacement direction and the midpoint's displayed speed, not distance divided by capture
 time. Very short or implausible displacements give no evidence. A sudden velocity change (a jump,
 double jump, dash or landing) is an impulse: it clears the history, so flight is reported again
@@ -104,16 +104,19 @@ The raw replay displacement remains a separate, uncorrected diagnostic.
 [StrafeAssessor](../src/StrafeTrainer.Core/Telemetry/StrafeAssessor.cs) consumes **every** estimate,
 including frames without a direction. It only considers airborne, single-key left or right turns.
 Both halves of the last 50 ms of yaw must agree, the latest view change must not reverse, and
-the turn must average at least 15 degrees/s toward the held key. Every speed above the cap is graded;
-when the estimated XY speed interval is not entirely within the 200-430 u/s calibration range, the
+the turn must average at least 15 degrees/s toward the held key. Every speed above the cap is eligible;
+when the estimated XY speed interval is not entirely within the original 200-430 u/s control range, the
 assessment is flagged `Estimated` and the cue says "estimated speed". Below the cap there is no
 lockout; insufficient movement, an unusable speed allowance, unsettled input, an angular allowance
 over two degrees or an ambiguous zone also give no grade.
 
-The model must agree across the angle interval at both ends of the speed interval, including
-the predicted speed-loss edge. Entry requires an additional 0.5 degrees of clearance and 50 ms
-in the same zone on the same side. Once confirmed, only the extra clearance is removed. A boundary
-overlap, discontinuity, reversal or other loss of evidence immediately clears both cue and score.
+The model evaluates the [cap and acceleration budget](mechanics.md#5-reference-values) at the
+pre-step horizontal speed. It must agree across the angle interval at both ends of the speed
+interval, including the predicted speed-loss edge. Entry requires 50 ms in the same zone on the
+same side and normally an extra 0.5 degrees of clearance. On the lockout side of the sweet spot,
+the extra clearance is at most half the gap from lockout to optimum: at 900 u/s the entire gap
+is only about 0.50 degrees. Confirmation removes the extra clearance, never the measurement
+allowance. A boundary overlap, discontinuity, reversal or other loss of evidence clears the grade.
 Efficiency is `clamp(predicted gain / best modeled gain, 0, 1)` for that frame, **not** measured
 net acceleration or a percentage of the jump. A sweet-spot cue need not mean maximum efficiency.
 
@@ -165,7 +168,7 @@ Rejected HUD reads never refresh the timestamp. The 50 ms limit matches the asse
 limit. It is applied by age rather than per read because single rejections are common: 17.2% of
 decoded frames in the full movement test below. The capture sequence still counts rejected reads,
 so the estimator sees the gap. Replay playback applies the same rule, measuring age as the playback
-time since the reading shown; a paused or scrubbed reading is shown as recorded. In the two Violet
+time since the reading shown; a paused or scrubbed reading is shown as recorded. In the two original Violet
 sessions and one later live session no graded reading was followed by a gap longer than 33.3 ms, so
 the hold after a stall has only been exercised by removing readings from a recording.
 
@@ -211,7 +214,7 @@ speed loss both count as over. View turn-backs are reversals of unwrapped yaw be
 hysteresis; the initial turn direction is not a reversal. A key switch (left alone to right alone, or back)
 is timed at the midpoint between the last reading on one side and the first on the other, with half
 that span as its uncertainty. Yaw rises while turning left, so a switch to the right key belongs to a
-yaw peak and a switch to the left key to a trough. In both recorded sessions the view turned toward the
+yaw peak and a switch to the left key to a trough. In the two original sessions the view turned toward the
 held key in 98% and 99.96% of 100 ms windows. Each switch, in time order, takes the nearest unmatched
 turn-back toward its new side within 0.3 s. Pairs never cross, and a turn-back nearer the next switch
 toward the same side is left for that switch, so a small aim correction cannot shift later pairs.
@@ -252,7 +255,7 @@ displacement averages past movement and is not paired to the engine's pre-step c
 lead, and 0.003° for vector 120 fps with a known 10 ms lead. Each absolute bias was below 0.03°.
 These test the estimator with known timing, **not** the game or the provisional HUD phase.
 
-Replaying the two Violet sessions with the Default profile gave the following coverage. Feedback
+Replaying the two original Violet sessions with the Default profile gave the following coverage. Feedback
 columns count readings, not ticks; a cue can span several readings, and a jump can have several cues.
 The earlier figures are from before the history was bridged across rejected and repeated reads and
 before speeds outside 200-430 u/s and arcs after a second launch were graded.
@@ -270,6 +273,13 @@ from about 0.1 s after the launch, once the arc fits gravity again. In the last 
 93-96°, past the 91° speed-loss edge, for 0.5 s while the measured speed fell from 424 to 352 u/s. The
 model alone predicts about 50 u/s² of that 135 u/s² loss; the rest is close to the 82 u/s² coasting loss
 measured with no keys held.
+
+On the [vent and jump runs](calibration.md#vent-and-jump-runs-violet), feeding each saved reading
+through the live pipeline reproduced the replay's grades, edges and text. Of 4,210 graded vent
+readings, 920 were between 600 and 800 horizontal u/s and 1,946 were at or above 800. All of
+these carried the estimated label. Replacing the step and fixed budget with the blend changed
+no assessments in the mostly normal run or the earlier controlled run. This checks consistency,
+not the accuracy of individual cues.
 
 **Not established:** <=1° bias and RMS during turns at 500 u/s, <=50 ms p95 input-to-display latency,
 and actual game CPU/GPU impact. On the controlled window, WGC `SystemRelativeTime` occasionally led
