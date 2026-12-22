@@ -117,7 +117,7 @@ public sealed class MotionEstimatorTests
     }
 
     [Fact]
-    public void SeparatesFlatTravelFromFlightAndRejectsASecondLaunch()
+    public void SeparatesFlatTravelFromFlightAndResumesOnceASecondLaunchIsBallistic()
     {
         var estimator = new MotionEstimator(HeroProfiles.Default);
         MotionEstimate result = default;
@@ -141,8 +141,9 @@ public sealed class MotionEstimatorTests
         Assert.Equal(MovementState.Impulse, result.State);
         Assert.Null(result.ThetaDegrees);
 
-        // Recover the HUD well into the new arc, after its vertical speed looks ordinary again.
-        for (var i = 110; i < 200; i++)
+        // The new arc still rises at 500 u/s; it is graded once a fresh window shows plain gravity.
+        double? resumed = null;
+        for (var i = 42; i < 120; i++)
         {
             var frame = Reading(i);
             var t = frame.Time - second.Time;
@@ -151,10 +152,37 @@ public sealed class MotionEstimatorTests
                 Z = second.Z + 500 * t - 400 * t * t,
                 Speed = Math.Sqrt(340 * 340 + Math.Pow(500 - 800 * t, 2)),
             });
-            Assert.Null(result.ThetaDegrees);
+            resumed ??= result.ThetaDegrees is null ? null : t;
         }
 
-        Assert.Equal(MovementState.Impulse, result.State);
+        Assert.Equal(MovementState.Airborne, result.State);
+        Assert.Equal(340, result.PreStepVelocity!.Value.Length, 1);
+        Assert.InRange(resumed!.Value, MovementStateClassifier.WindowSeconds, 0.15);
+    }
+
+    [Fact]
+    public void BridgesSkippedUnreliableAndRepeatedCapturesWithinTheGapLimit()
+    {
+        foreach (var next in new[]
+        {
+            Reading(41) with { Sequence = 45 },
+            Reading(41) with { Confidence = 0.55 },
+            Reading(41) with { Speed = double.NaN },
+            Reading(40) with { Sequence = 42, Time = 0.205, InputTime = 0.205 },
+            Reading(40) with { Sequence = 42, Time = 0.205, InputTime = 0.205, Yaw = -9, Speed = 339 },
+        })
+        {
+            var estimator = new MotionEstimator(HeroProfiles.Default);
+            for (var i = 0; i <= 40; i++)
+            {
+                estimator.Update(Reading(i));
+            }
+
+            var bridged = estimator.Update(next);
+            Assert.Equal(MovementState.Airborne, bridged.State);
+            Assert.NotNull(bridged.ThetaDegrees);
+            Assert.NotNull(estimator.Update(Reading(42) with { Sequence = 50 }).ThetaDegrees);
+        }
     }
 
     [Fact]
@@ -162,15 +190,15 @@ public sealed class MotionEstimatorTests
     {
         foreach (var next in new[]
         {
-            Reading(41) with { Sequence = 45 },
             Reading(41) with { Time = 0.2 },
             Reading(41) with { Time = 0.3, InputTime = 0.3 },
-            Reading(41) with { Confidence = 0.55 },
+            Reading(41) with { Time = 0.26, InputTime = 0.26, Confidence = 0.55 },
             Reading(41) with { InputTime = 0.18 },
             Reading(41) with { InputTime = 0.22 },
             Reading(41) with { InputUncertain = true },
             Reading(41) with { Keys = MovementKeys.Right },
-            Reading(40) with { Sequence = 42, Time = 0.205, InputTime = 0.205 },
+            Reading(40) with { Sequence = 42, Time = 0.205, InputTime = 0.205, Keys = MovementKeys.Right },
+            Reading(40) with { Sequence = 42, Time = 0.205, InputTime = 0.205, InputUncertain = true },
         })
         {
             var estimator = new MotionEstimator(HeroProfiles.Default);

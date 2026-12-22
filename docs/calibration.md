@@ -143,6 +143,20 @@ directly measure the maximum-gain angle.
 Constant and proportional fits describe the short coasts similarly over this narrow speed range.
 The simulator still omits drag. Its predicted acceleration gain is not net speed gain in the game.
 
+## Requested recordings: high speed and dash jumps
+
+The overlay now grades speeds outside 200-430 u/s, marked "estimated speed", and the arc after a
+double jump or dash. Two kinds of normal-settings Violet recording, saved with **Save numeric readings
+and movement keys to this PC**, would test those extrapolations:
+
+| Recording | Action | What it tests |
+| --- | --- | --- |
+| High speed | Reach 450-1000 horizontal u/s (for example by chaining slides and jumps), then hold A or D alone with a fixed view for half a second in clear air. Repeat at a few speeds, then add steady strafes. | The cap threshold (700 versus 450 u/s, step versus blend) and whether `A` stays 12.5 u/s per tick. |
+| Dash jumps | Dash-jump, then hold A or D alone with a fixed view until landing. Repeat with plain jumps at a similar speed for comparison. | The reported temporary ×1.3 air control after a dash, and how long it lasts. |
+
+Note in the file name or a message which segments are which. Fixed-view plateaus measure the cap
+without relying on turn timing.
+
 ## Optional controlled runs for fitting constants
 
 Only do this in a private local test session you control. Check and note existing values first, including

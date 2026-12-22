@@ -14,8 +14,6 @@ public enum StrafeFeedback
     /// <summary>Speed is at or below the air-control cap.</summary>
     NoLockout,
 
-    /// <summary>The speed interval is outside the ordinary-speed practice evidence.</summary>
-    OutsideRange,
 
     /// <summary>Movement input is missing, stale or changing.</summary>
     InputUncertain,
@@ -47,5 +45,10 @@ public enum StrafeFeedback
 /// <param name="Feedback">Provisional cue or neutral reason.</param>
 /// <param name="Zone">Confirmed model zone, otherwise null.</param>
 /// <param name="Efficiency">Fraction of the model's maximum one-tick speed gain, clamped to [0, 1], excluding drag.</param>
+/// <param name="Estimated">
+/// True when the speed interval leaves the calibrated range
+/// (<see cref="StrafeAssessor.CalibratedMinSpeed"/> to <see cref="StrafeAssessor.CalibratedMaxSpeed"/>),
+/// so the zone edges are extrapolated from the model.
+/// </param>
 public readonly record struct StrafeAssessment(MotionEstimate Motion, StrafeFeedback Feedback,
-    StrafeZone? Zone = null, double? Efficiency = null);
+    StrafeZone? Zone = null, double? Efficiency = null, bool Estimated = false);

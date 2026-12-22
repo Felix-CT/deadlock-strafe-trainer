@@ -46,7 +46,8 @@ one simulated tick affects speed. The circle shows velocity (white), facing (gol
 The detail bar magnifies the sweet spot: white marks your input, gold the proposed optimum, and darker
 blue the speed-loss region. Default and Violet now predict 12.5 u/s of acceleration per tick based on
 [two Violet practice recordings](docs/calibration.md#controlled-follow-up-violet). Other heroes and
-speeds outside the 200-430 u/s analysis range are provisional. Celeste uses untested multipliers.
+speeds outside the 200-430 u/s analysis range are provisional; the overlay still grades those speeds
+but marks the cue **estimated speed**. Celeste uses untested multipliers.
 The preview shows acceleration before drag, not net speed gain in the game.
 
 **With Deadlock:**
@@ -69,12 +70,14 @@ The same panel appears in replays, in the simulated demo and, experimentally, ov
 - **Dial:** velocity points up. Gold arrow: where you are looking. Colored arrow: your input
   direction, with its uncertainty band. Gold ticks mark the predicted optimum. Only a confirmed zone
   on the side you are turning toward lights up: red **under**, green **sweet spot**, blue **over**,
-  darker blue **predicted speed loss**.
-- **Cue:** **Turn faster**, **Maintain this turn** or **Turn slower**, colored by zone. A grey headline
-  is a neutral reason (no grade). Numbers show pre-step speed, angle ± allowance, the predicted
-  optimum and lockout edge, and model efficiency when graded.
+  darker blue **predicted speed loss**. After landing, the dial becomes a ring of the last jump's
+  under (red), sweet (green) and over (blue) shares of graded time, with the sweet-spot share in the middle.
+- **Cue:** **Turn faster**, **Maintain this turn** or **Turn slower**, colored by zone. A grey
+  **No grade** headline comes with a neutral reason. Numbers show pre-step speed, angle ± allowance,
+  the predicted optimum and lockout edge, and model efficiency when graded; after landing they show
+  the jump's graded time and speed change.
 - **Gauge:** magnifies the angle toward the held key from 15° below to 20° above the optimum. The
-  needle and its band turn grey when the frame is not graded.
+  needle and its band turn grey when nothing is graded.
 - **Last jump:** the most recent completed jump over time. Height is the angle relative to that
   moment's optimum (over-strafing at the top). Colored dots were graded; grey dots were not. The bar
   underneath shows the held key (white left, cyan right). Gold dashed lines are view turn-backs,
@@ -83,10 +86,24 @@ The same panel appears in replays, in the simulated demo and, experimentally, ov
   turning the view back (each switch is matched to the nearest turn-back toward its new key). All of these are **observed HUD and key timing**, which includes capture
   delay, not the engine's command timing.
 
-A cue is shown only for the current frame's verdict and is never held or faded afterwards. The live
-overlay withdraws the cue 50 ms after the last accepted HUD reading and hides after 250 ms, when
-capture fails or when Deadlock is not focused. It uses the Default profile at a fixed position and
-size (28% of the game height). It has no settings yet, and its latency has not been measured.
+The panel is always in one of four modes, so it changes only when the feedback does:
+
+| Mode | When | Shown |
+| --- | --- | --- |
+| **Live** | This reading has a confirmed cue | The cue at full strength |
+| **Held** | Up to 0.3 s of ungraded readings in the same flight, such as a key switch or an unread frame | The last cue, labeled **held**, fading from full to 40% strength. Never carried across a landing |
+| **Verdict** | From landing until the next flight's first cue | **Mostly sweet spot**, **Mostly under-strafing** or **Mostly over-strafing** when one zone has at least half of the graded time, otherwise **Mixed strafing**; **Too little graded strafing** under 0.1 s |
+| **Neutral** | Nothing to grade and no verdict yet | **No grade** and a reason; a new reason replaces the old one only after it persists for 0.15 s |
+
+Feedback is not limited to jumps from the ground. Any steady one-key turn in free flight is graded
+once 90 ms of readings fit a gravity arc, rising or falling: a fall from a ledge, the arc after a
+double jump or dash, and every speed above the 80 u/s cap. Turns outside the 200-430 u/s calibration
+range say **estimated speed**. Ramps, lifts and the push of a dash itself stay ungraded.
+
+The live overlay turns a live cue into a held one 50 ms after the last accepted HUD reading and hides
+after 250 ms, when capture fails or when Deadlock is not focused. It uses the Default profile at a
+fixed position and size (28% of the game height). It has no settings yet, and its latency has not
+been measured.
 
 **Watch a simulated demo** plays four scripted jumps (under, sweet spot, over and mixed) labelled
 **SIMULATED / NOT GAME DATA**. It shows what each cue looks like and is not a measurement.
@@ -97,13 +114,16 @@ Open a `.session.jsonl` file with **Review a recording**. Use **Next cue** and *
 jump between the starts of graded turns, or **Play** to watch it in real time. Drag the slider or use
 the arrow keys to inspect nearby readings; scrubbing pauses playback. Seeking backwards gives the
 same feedback as moving forwards, and every frame shows what the live overlay would have shown.
-Playback also withdraws and clears the cue across gaps between readings, as the live overlay does.
+Playback also holds and then clears the cue across gaps between readings, as the live overlay does.
+Recordings made before the overlay-stability update can show extra **Input timing uncertain** stretches
+after unread frames, because the old capture paused key sampling there; that flag is stored in the file.
 
 - **Turn faster:** your input points too far forward to add speed. Turn farther toward the key you hold.
 - **Maintain this turn:** you are in the useful window, not necessarily at the exact optimum.
 - **Turn slower:** ease back toward the useful window. Farther past perpendicular, the model predicts speed loss.
 - **Neutral** means no grade, not a mistake. The display gives the reason. Only steady left-only or
-  right-only airborne turns clearly within 200-430 horizontal u/s qualify.
+  right-only turns in free flight above the air-control cap qualify; outside 200-430 horizontal u/s
+  the cue is marked **estimated speed**.
 
 Recordings do not identify the hero. Review uses the **provisional Default profile**, based on Violet.
 The pre-step angle is signed (positive left, negative right). The `±` value is a timing and rounding

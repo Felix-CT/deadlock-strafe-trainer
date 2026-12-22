@@ -1,3 +1,4 @@
+using System.Globalization;
 using StrafeTrainer.Core.Physics;
 using StrafeTrainer.Core.Telemetry;
 
@@ -23,18 +24,25 @@ public enum OverlayTone
 }
 
 /// <summary>Short coaching text shared by the replay review and the overlay.</summary>
-/// <param name="Headline">The turn cue for a graded frame, otherwise the neutral reason.</param>
-/// <param name="Detail">The zone name for a graded frame, otherwise <c>Neutral</c>.</param>
-/// <param name="Tone">Color family; <see cref="OverlayTone.Neutral"/> for every ungraded frame.</param>
+/// <param name="Headline">The turn cue, the flight verdict, or <c>No grade</c>.</param>
+/// <param name="Detail">The zone name, the verdict's breakdown, or the neutral reason.</param>
+/// <param name="Tone">Color family; <see cref="OverlayTone.Neutral"/> whenever nothing is graded.</param>
 public readonly record struct CoachingText(string Headline, string Detail, OverlayTone Tone)
 {
+    /// <summary>Least graded time a flight needs before its verdict names a dominant zone, in seconds.</summary>
+    public const double MinimumVerdictSeconds = 0.1;
+
+    /// <summary>Share of graded time a zone needs to be called the dominant one.</summary>
+    public const double DominantShare = 0.5;
+
     /// <summary>Describes an assessment without adding information the assessor did not confirm.</summary>
     /// <exception cref="ArgumentException">A cue arrived without a confirmed zone.</exception>
     public static CoachingText Describe(StrafeAssessment assessment)
     {
         if (assessment.Zone is { } zone)
         {
-            return ForZone(zone);
+            var cue = ForZone(zone);
+            return assessment.Estimated ? cue with { Detail = cue.Detail + " · estimated speed" } : cue;
         }
 
         var state = assessment.Motion.State;
@@ -45,7 +53,6 @@ public readonly record struct CoachingText(string Headline, string Detail, Overl
             StrafeFeedback.NoFlight => "No clear flight data",
             StrafeFeedback.NoHeading => "No horizontal heading",
             StrafeFeedback.NoLockout => "No lockout at this speed",
-            StrafeFeedback.OutsideRange => "Speed not clearly within 200-430 u/s",
             StrafeFeedback.InputUncertain => "Input timing uncertain",
             StrafeFeedback.SideKeyRequired => "Requires left or right alone",
             StrafeFeedback.NotTurning => "No steady turn toward the held key",
@@ -53,7 +60,32 @@ public readonly record struct CoachingText(string Headline, string Detail, Overl
             StrafeFeedback.Settling => "Checking turn consistency",
             _ => throw new ArgumentException("A turn cue requires a confirmed zone.", nameof(assessment)),
         };
-        return new(reason, "Neutral", OverlayTone.Neutral);
+        return new("No grade", reason, OverlayTone.Neutral);
+    }
+
+    /// <summary>
+    /// Summarizes a completed flight: the zone holding at least <see cref="DominantShare"/> of graded
+    /// time, and every zone's share. Flights with less than <see cref="MinimumVerdictSeconds"/> graded say so.
+    /// </summary>
+    public static CoachingText ForReview(JumpReview review)
+    {
+        ArgumentNullException.ThrowIfNull(review);
+        var graded = review.GradedSeconds;
+        if (!(graded >= MinimumVerdictSeconds))
+        {
+            return new("Too little graded strafing", string.Create(CultureInfo.InvariantCulture,
+                $"Last jump: {graded:F2} s graded of {review.DurationSeconds:F2} s observed"), OverlayTone.Neutral);
+        }
+
+        var under = review.UnderSeconds / graded;
+        var sweet = review.SweetSeconds / graded;
+        var over = review.OverSeconds / graded;
+        var (headline, advice, tone) = sweet >= DominantShare ? ("Mostly sweet spot", "keep that turn rate", OverlayTone.Sweet)
+            : under >= DominantShare ? ("Mostly under-strafing", "turn faster next jump", OverlayTone.Under)
+            : over >= DominantShare ? ("Mostly over-strafing", "turn slower next jump", OverlayTone.Over)
+            : ("Mixed strafing", "aim for a steadier turn", OverlayTone.Neutral);
+        return new(headline, string.Create(CultureInfo.InvariantCulture,
+            $"Last jump: sweet {sweet * 100:F0}% · under {under * 100:F0}% · over {over * 100:F0}% — {advice}"), tone);
     }
 
     /// <summary>The cue and tone for a confirmed model zone.</summary>

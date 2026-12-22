@@ -43,19 +43,37 @@ public partial class OverlayPanel : UserControl
         Dial.Frame = frame;
         Gauge.Frame = frame;
         Strip.Review = frame?.LastReview;
-        var text = frame?.Text ?? new CoachingText("Waiting for HUD data", "Neutral", OverlayTone.Neutral);
+        var text = frame?.Text ?? new CoachingText("No grade", "Waiting for HUD data", OverlayTone.Neutral);
         Headline.Text = text.Headline;
         Headline.Foreground = OverlayPalette.For(text.Tone);
-        Headline.FontSize = frame?.IsGraded == true ? 22 : 17;
-        Detail.Text = frame?.IsGraded == true ? text.Detail : "No grade";
+        Headline.Opacity = frame?.CueOpacity ?? 1;
+
+        // Live and held cues share one size so a key switch does not reflow the text.
+        Headline.FontSize = frame?.Mode is OverlayMode.Live or OverlayMode.Held ? 22 : 18;
+        Detail.Text = text.Detail;
         Numbers.Text = Describe(frame);
         Summary.Text = Summarize(frame?.LastReview);
     }
 
-    /// <summary>Formats the measured values behind the current frame.</summary>
+    /// <summary>
+    /// Formats the numbers beside the dial: the flight's graded time and speed change in verdict mode,
+    /// otherwise the measured values of <see cref="OverlayFrame.ShownFrame"/>, matching what the dial draws.
+    /// </summary>
     internal static string Describe(OverlayFrame? frame)
     {
         var text = new StringBuilder();
+        if (frame is { Mode: OverlayMode.Verdict, LastReview: { } review })
+        {
+            text.Append($"Graded  {review.GradedSeconds:F2} of {review.DurationSeconds:F2} s");
+            if (review.StartSpeed is { } start && review.EndSpeed is { } end)
+            {
+                text.Append($"\nSpeed   {start:F0} → {end:F0} u/s ({end - start:+0;-0;0})");
+            }
+
+            return text.ToString();
+        }
+
+        frame = frame?.ShownFrame();
         if (frame?.Speed is { } speed)
         {
             text.Append($"Speed   {speed:F0} u/s");

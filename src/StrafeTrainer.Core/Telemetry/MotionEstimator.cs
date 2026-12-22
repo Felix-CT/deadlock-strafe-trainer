@@ -4,9 +4,18 @@ using StrafeTrainer.Core.Physics;
 
 namespace StrafeTrainer.Core.Telemetry;
 
-/// <summary>Pairs command yaw with earlier velocity using only the current and past readings.</summary>
+/// <summary>
+/// Pairs command yaw with earlier velocity using only the current and past readings. Short gaps from
+/// rejected reads are bridged by time, and a capture that repeats the previous game frame adds no evidence.
+/// </summary>
 public sealed class MotionEstimator
 {
+    /// <summary>Longest interval between accepted distinct readings that keeps the history continuous.</summary>
+    public const double MaxGapSeconds = 0.050;
+
+    /// <summary>Lowest OCR confidence whose reading is used as motion evidence.</summary>
+    public const double MinConfidence = 0.65;
+
     private readonly MotionHistory _history = new();
     private readonly MovementStateClassifier _classifier;
     private readonly double _tick;
@@ -14,6 +23,7 @@ public sealed class MotionEstimator
     private int _sequence;
     private MovementKeys _keys;
     private double _stableSince;
+    private MotionEstimate _last;
 
     /// <summary>Starts a fresh movement stream.</summary>
     /// <param name="profile">Supplies tick duration and effective gravity.</param>
@@ -32,16 +42,16 @@ public sealed class MotionEstimator
 
         _tick = profile.TickInterval;
         _yawLead = yawLeadSeconds;
-        _classifier = new MovementStateClassifier(profile.EffectiveGravity);
+        _classifier = new MovementStateClassifier(profile.EffectiveGravity, profile.AccelPerTick * profile.TickRate);
     }
 
-    /// <summary>Forgets all readings and impulses, for example when a capture ends.</summary>
-    public void Reset() => ClearHistory(newStream: true);
+    /// <summary>Forgets all readings, for example when a capture ends.</summary>
+    public void Reset() => ClearHistory();
 
-    private void ClearHistory(bool newStream)
+    private void ClearHistory()
     {
         _history.Clear();
-        _classifier.Reset(newStream);
+        _classifier.Reset();
         _sequence = 0;
     }
 
@@ -49,29 +59,51 @@ public sealed class MotionEstimator
     public MotionEstimate Update(SessionFrame frame) => Update(frame.Sequence, frame.ToSample(),
         new InputSample(frame.InputTime, frame.Keys, frame.InputUncertain), frame.Confidence);
 
-    /// <summary>Processes one accepted reading and its matched input. Sequence counts all capture attempts.</summary>
+    /// <summary>
+    /// Processes one accepted reading and its matched input. Sequence counts all capture attempts, so
+    /// a jump in sequence marks rejected reads. Rejected reads, low-confidence or invalid readings and
+    /// repeated captures add no evidence; they are bridged while readings stay within <see cref="MaxGapSeconds"/>.
+    /// </summary>
     public MotionEstimate Update(int sequence, MovementSample sample, InputSample input, double confidence)
     {
         var time = sample.Timestamp;
         var empty = new MotionEstimate(time, MovementState.NoData, input.Keys, true, null, null, 0, 0, 0);
-        if (sequence < 1 || confidence is not (>= 0.65 and <= 1) || !IsValid(sample))
+        var usable = sequence >= 1 && confidence is >= MinConfidence and <= 1 && IsValid(sample);
+        var uncertain = input.Uncertain || time - input.Time is not (>= 0 and <= 0.010);
+        if (_history.Count != 0)
         {
-            ClearHistory(newStream: false);
-            return empty;
+            var previous = _history[0];
+            if (sequence > _sequence && time > previous.Timestamp && time <= previous.Timestamp + MaxGapSeconds
+                && (!usable || IsRepeat(sample, previous)))
+            {
+                return _last = Repeat(sequence, time, input.Keys, uncertain);
+            }
+        }
+
+        if (!usable)
+        {
+            ClearHistory();
+            return _last = empty;
         }
 
         if (_history.Count != 0)
         {
             var previous = _history[0];
-            if (sequence != _sequence + 1 || time <= previous.Timestamp || time > previous.Timestamp + 0.050
+            if (sequence <= _sequence || time <= previous.Timestamp || time > previous.Timestamp + MaxGapSeconds
                 || sample.Velocity.HasValue != previous.Velocity.HasValue
                 || Math.Abs(Angles.Difference(previous.ViewYawDegrees, sample.ViewYawDegrees)) > 20)
             {
-                ClearHistory(newStream: time <= previous.Timestamp || sequence <= _sequence);
+                ClearHistory();
             }
         }
 
-        var uncertain = input.Uncertain || time - input.Time is not (>= 0 and <= 0.010);
+        return _last = Estimate(sequence, sample, input, uncertain, empty);
+    }
+
+    private MotionEstimate Estimate(int sequence, MovementSample sample, InputSample input, bool uncertain,
+        MotionEstimate empty)
+    {
+        var time = sample.Timestamp;
         if (_history.Count == 0 || uncertain || input.Keys != _keys)
         {
             _stableSince = time;
@@ -84,11 +116,6 @@ public sealed class MotionEstimator
         if (state != MovementState.Airborne)
         {
             return empty with { State = state, InputUncertain = uncertain };
-        }
-
-        if (sample.Velocity is null && sample.Position == _history[1].Position)
-        {
-            return empty;
         }
 
         var scalar = sample.Velocity is null;
@@ -159,6 +186,32 @@ public sealed class MotionEstimator
 
         return (first + last) / 0.050;
     }
+
+    /// <summary>
+    /// A reading with no new evidence (a repeated or unreliable capture) keeps the previous estimate,
+    /// but changed or unsettled input withdraws its angle and restarts the input baseline.
+    /// </summary>
+    private MotionEstimate Repeat(int sequence, double time, MovementKeys keys, bool uncertain)
+    {
+        _sequence = sequence;
+        if (keys == _keys && !uncertain)
+        {
+            return _last with { Time = time };
+        }
+
+        _keys = keys;
+        _stableSince = time;
+        return _last with { Time = time, Keys = keys, InputUncertain = true, ThetaDegrees = null };
+    }
+
+    /// <summary>
+    /// While moving, a reading at an unchanged position is a repeated capture of one game frame rather
+    /// than new motion, even if the yaw or speed readout already changed. Its zero displacement would
+    /// corrupt the velocity window. Standing still is not a repeat, so level ground is still seen.
+    /// </summary>
+    private static bool IsRepeat(MovementSample sample, MovementSample previous) =>
+        sample.Velocity is null && previous.Velocity is null && sample.Speed is > 1
+        && sample.Position == previous.Position;
 
     private static bool IsValid(MovementSample sample) =>
         double.IsFinite(sample.Timestamp) && sample.Timestamp >= 0 && double.IsFinite(sample.ViewYawDegrees)

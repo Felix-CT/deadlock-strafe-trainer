@@ -3,9 +3,15 @@ using StrafeTrainer.Core.Physics;
 
 namespace StrafeTrainer.Core.Telemetry;
 
-/// <summary>Grades sustained ordinary-speed turns without smoothing across movement or input changes.</summary>
+/// <summary>Grades sustained turns above the air-control cap without smoothing across movement or input changes.</summary>
 public sealed class StrafeAssessor
 {
+    /// <summary>Lowest horizontal speed covered by the Violet calibration recordings, in u/s.</summary>
+    public const double CalibratedMinSpeed = 200;
+
+    /// <summary>Highest horizontal speed covered by the Violet calibration recordings, in u/s.</summary>
+    public const double CalibratedMaxSpeed = 430;
+
     private readonly AirStrafeModel _model;
     private MovementKeys _side;
     private StrafeZone? _candidate;
@@ -63,12 +69,15 @@ public sealed class StrafeAssessor
             return Neutral(motion, StrafeFeedback.NoLockout);
         }
 
+        if (!(motion.SpeedError >= 0) || !double.IsFinite(motion.SpeedError))
+        {
+            return Neutral(motion, StrafeFeedback.UncertainAngle);
+        }
+
+        // Every speed above the cap is graded; outside the recorded range the model is extrapolated.
         var low = speed - motion.SpeedError;
         var high = speed + motion.SpeedError;
-        if (!(motion.SpeedError >= 0 && low >= 200 && high <= 430))
-        {
-            return Neutral(motion, StrafeFeedback.OutsideRange);
-        }
+        var estimated = low < CalibratedMinSpeed || high > CalibratedMaxSpeed;
 
         if (motion.InputUncertain)
         {
@@ -111,7 +120,7 @@ public sealed class StrafeAssessor
 
         if (motion.Time < _since + 0.050)
         {
-            return new(motion, StrafeFeedback.Settling);
+            return new(motion, StrafeFeedback.Settling, Estimated: estimated);
         }
 
         var maximum = StrafeMath.MaxSpeedGain(speed, _model.Profile.CapAt(speed), _model.Profile.AccelPerTick);
@@ -127,7 +136,7 @@ public sealed class StrafeAssessor
             StrafeZone.SweetSpot => StrafeFeedback.Maintain,
             _ => StrafeFeedback.TurnSlower,
         };
-        return new(motion, cue, step.Zone, Math.Clamp(step.SpeedGain / maximum, 0, 1));
+        return new(motion, cue, step.Zone, Math.Clamp(step.SpeedGain / maximum, 0, 1), estimated);
     }
 
     private bool Inside(StrafeZone zone, double speed, double angle, double margin)

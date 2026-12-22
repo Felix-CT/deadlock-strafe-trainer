@@ -137,7 +137,8 @@ applies to. This is pinned by the regression test
 Default profile, step cap (80 below 700 u/s, 50 at and above). Angles are `|θ|`. Turn rate is `δ × 64`.
 
 **`A = 12.5`** (provisional built-in estimate: `800 / 64`). No drag. Values outside 200-430 u/s
-are extrapolations, including the assumption that `A` stays constant when the cap changes.
+are extrapolations, including the assumption that `A` stays constant when the cap changes. The
+trainer grades those speeds but marks the cue "estimated speed".
 
 | v (u/s) | C | Lockout | Optimal | Loss | Green width | Gain/tick at θ_opt | δ at θ_opt | Turn rate |
 |--:|--:|--:|--:|--:|--:|--:|--:|--:|
@@ -246,5 +247,8 @@ The free-air model does not cover:
 - dashes, double jumps, late hops, and ability or item impulses;
 - wall contact and air drag (its form is unknown).
 
-The trainer gates its feedback off during these (movement-state detection is a later milestone). Constants
-change with game patches, so profiles record the game build and must be re-checked after updates.
+The trainer withholds feedback on the ground, while sliding and during an impulse. After a jump,
+double jump or dash it waits for 90 ms of readings that fit a gravity arc, then grades the rest of
+the arc with the free-air model, rising or falling. That model ignores the reported temporary dash
+air-control boost and any drag, so feedback right after a dash is less certain. Constants change
+with game patches, so profiles record the game build and must be re-checked after updates.

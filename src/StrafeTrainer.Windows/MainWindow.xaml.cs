@@ -375,14 +375,12 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Shows a reading's coaching as the live overlay would after <paramref name="age"/> seconds
-    /// without a newer accepted reading: the cue is withdrawn after 50 ms and cleared after 250 ms.
+    /// without a newer accepted reading: a live cue is held, fading, after 50 ms and cleared after 250 ms.
     /// </summary>
     private void ShowCoaching(int index, double age)
     {
         var frame = OverlayFreshness.Apply(_overlay[index], age);
-        var unchanged = ReferenceEquals(frame, Coach.Frame)
-            || (frame is { Expired: true } && Coach.Frame is { Expired: true } shown && shown.Sequence == frame.Sequence);
-        if (!unchanged)
+        if (!OverlayFreshness.LooksUnchanged(frame, Coach.Frame))
         {
             Coach.Show(frame);
             ShowAssessment(frame);
@@ -399,7 +397,7 @@ public partial class MainWindow : Window
         }
 
         var text = frame.Text;
-        Feedback.Text = frame.IsGraded ? $"{text.Headline}   /   {text.Detail}" : $"Neutral   /   {text.Headline}";
+        Feedback.Text = $"{frame.Mode}   /   {text.Headline}   /   {text.Detail}";
         var motion = frame.Assessment.Motion;
         Estimate.Text = motion.PreStepVelocity is { } velocity
             ? $"Pre-step XY {velocity.Length:F1} u/s" : "Pre-step estimate unavailable";

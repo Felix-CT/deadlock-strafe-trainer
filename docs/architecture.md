@@ -32,12 +32,15 @@ starting with row initials at y=353,396,439. Numbers begin at column 6. The embe
 row for `5`. Only binary masks and two anonymous 760x128 grayscale test crops are in Git.
 Centered correlation suppresses changes in background brightness. The lowest matched score is a
 diagnostic, not a probability. Ambiguous cells, unexpected formats, non-increasing timestamps and
-implausible short-interval displacements can reject a frame. There is no interpolation across bad reads.
+implausible short-interval displacements can reject a frame. There is no interpolation across bad reads;
+the estimator below only keeps its history through short gaps.
 
 [PracticeMonitor](../src/StrafeTrainer.Windows/Capture/PracticeMonitor.cs) enables just four configured
 movement letters after recognition and a foreground check. A high-resolution timer targets one poll
-per millisecond (200 waits in 200.4 ms on the test machine; scheduling varies). A rejected frame
-disables polling, as does a 50 ms capture stall. The 256-observation [timeline](../src/StrafeTrainer.Core/Input/InputTimeline.cs)
+per millisecond (200 waits in 200.4 ms on the test machine; scheduling varies). Polling stops once no
+accepted reading has asked for input for 50 ms. Rejected frames do not stop it: pausing there made the
+following readings input-uncertain, which caused 220 of 345 uncertain stretches in one live recording.
+The 256-observation [timeline](../src/StrafeTrainer.Core/Input/InputTimeline.cs)
 selects the newest observation at or before the frame, no more than 10 ms old. Startup, gaps and the
 first 32 ms after a transition are marked `InputUncertain`. If history is missing, record a separate
 current observation as uncertain instead of treating it as aligned. This does not correct game-side lag.
@@ -58,20 +61,27 @@ The raw diagnostic requires two units of horizontal displacement without a missi
 [MotionEstimator](../src/StrafeTrainer.Core/Telemetry/MotionEstimator.cs) consumes one accepted
 frame at a time. Use one instance per stream, pass the original capture indices, and call `Reset`
 when ending the stream. There is no access to future samples or dependency on playback speed.
-It retains at most 64 readings. A missing index, non-increasing clock, gap over 50 ms, switch of
-readout type, yaw jump over 20 degrees or glyph score below 0.65 breaks the history. Confidence is
-a filter, not a probability. Input must be at most 10 ms old, not from the future, and stable
-through the pairing interval. Changes restart that interval, not the physical jump.
+It retains at most 64 readings. Rejected reads (a jump in capture index), glyph scores below 0.65,
+invalid values and repeated captures add no evidence but are bridged: the history stays continuous
+while distinct readings are at most 50 ms apart. A repeated capture is a moving reading at an
+unchanged position, which shows the same game frame even if the yaw or speed text already changed;
+it keeps the previous estimate unless the keys changed or input timing is uncertain. A
+non-increasing index or clock, a longer gap, a switch of readout type or a yaw jump over 20 degrees
+breaks the history. Confidence is a filter, not a probability. Input must be at most 10 ms old, not
+from the future, and stable through the pairing interval. Changes restart that interval, not the
+physical jump.
 
 [MovementStateClassifier](../src/StrafeTrainer.Core/Telemetry/MovementStateClassifier.cs) treats
 45 ms of flat height as ground or sliding. To recognize flight it compares vertical velocities
-over the last 30 ms and the 30 ms ending 60 ms earlier. Their difference must match 60 ms of
-profile gravity within 20%. For scalar speed the velocity estimate uses the displacement direction
-and the midpoint's displayed speed, not distance divided by capture time. Very short or implausible
-displacements give no evidence. A sudden velocity change discards the old arc. Large horizontal
-kicks or launches over 350 vertical u/s veto flight for up to 1 or 1.5 seconds respectively, ending
-earlier on clear ground. This veto survives dropped readings; an impulse that was never observed
-can still be missed. The states are inferences, not game flags.
+over the last 30 ms and the 30 ms ending 60 ms earlier, so it needs 90 ms of history. Their
+difference must match 60 ms of profile gravity within 20%, and horizontal speed may change by at
+most twice what air control can add in 60 ms plus 20 u/s. For scalar speed the velocity estimate
+uses the displacement direction and the midpoint's displayed speed, not distance divided by capture
+time. Very short or implausible displacements give no evidence. A sudden velocity change (a jump,
+double jump, dash or landing) is an impulse: it clears the history, so flight is reported again
+only after a fresh 90 ms that fits a gravity arc, rising or falling. A falling start from a ledge
+therefore qualifies, while a ramp, a lift or the push of a dash does not. The states are inferences,
+not game flags.
 
 ### Pairing yaw with pre-step movement
 
@@ -94,9 +104,11 @@ The raw replay displacement remains a separate, uncorrected diagnostic.
 [StrafeAssessor](../src/StrafeTrainer.Core/Telemetry/StrafeAssessor.cs) consumes **every** estimate,
 including frames without a direction. It only considers airborne, single-key left or right turns.
 Both halves of the last 50 ms of yaw must agree, the latest view change must not reverse, and
-the turn must average at least 15 degrees/s toward the held key. The entire estimated XY speed
-interval must be within 200-430 u/s. Below the cap there is no lockout; insufficient movement,
-unsettled input, an angular allowance over two degrees or an ambiguous zone also give no grade.
+the turn must average at least 15 degrees/s toward the held key. Every speed above the cap is graded;
+when the estimated XY speed interval is not entirely within the 200-430 u/s calibration range, the
+assessment is flagged `Estimated` and the cue says "estimated speed". Below the cap there is no
+lockout; insufficient movement, an unusable speed allowance, unsettled input, an angular allowance
+over two degrees or an ambiguous zone also give no grade.
 
 The model must agree across the angle interval at both ends of the speed interval, including
 the predicted speed-loss edge. Entry requires an additional 0.5 degrees of clearance and 50 ms
@@ -118,11 +130,24 @@ discards the review.
 [OverlayPipeline](../src/StrafeTrainer.Core/Overlay/OverlayPipeline.cs) chains the estimator, the
 assessor and the jump review. Replays, the simulated demo and live capture all use it, so a replayed
 frame shows exactly what the live overlay would have shown. Each
-[OverlayFrame](../src/StrafeTrainer.Core/Overlay/OverlayFrame.cs) carries only that frame's verdict.
-Tone, highlight, score and cue text all derive from the current assessment. There is no hold or fade
-of an earlier cue; a neutral frame shows the dial and needle in grey with its reason.
+[OverlayFrame](../src/StrafeTrainer.Core/Overlay/OverlayFrame.cs) carries only that frame's verdict
+in its assessment. Presentation adds three causal layers on top, each labeled as such, giving the
+frame's `Mode`:
+
+- **Live:** the frame's own confirmed cue.
+- **Held:** after a cue, up to 0.3 s of ungraded frames keep that cue (`HeldCue`). `CueOpacity`
+  fades it linearly from 1 to 0.4 with its age, so a cue that returns after a brief gap barely
+  dims instead of blinking. Landing, a published jump review or a new cue ends the hold.
+- **Verdict:** from a published jump review until the next graded frame, the frame shows that
+  review (`ShowVerdict`).
+- **Neutral:** "No grade" with a reason from
+  [NeutralReasonFilter](../src/StrafeTrainer.Core/Overlay/NeutralReasonFilter.cs). The first reason
+  shows at once; a different one replaces it only after persisting for 0.15 s.
+
+The dial and gauge draw `ShownFrame()`, the held cue in held mode and otherwise the frame itself.
 [CoachingText](../src/StrafeTrainer.Core/Overlay/CoachingText.cs) holds the wording for both the
-overlay and the replay details.
+overlay and the replay details. `ForReview` names the zone with at least half of the graded time,
+or says the jump was mixed or had less than 0.1 s graded.
 
 **Live path.** With the overlay enabled, [PracticeMonitor](../src/StrafeTrainer.Windows/Capture/PracticeMonitor.cs)
 runs a Default-profile pipeline on the capture thread for every accepted reading. It publishes the
@@ -133,16 +158,22 @@ WPF frame and applies [OverlayFreshness](../src/StrafeTrainer.Core/Overlay/Overl
 | Age of last accepted reading | Shown |
 | --- | --- |
 | up to 50 ms | the frame as published |
-| over 50 ms and under 250 ms | the measurement, with the cue withdrawn ("Waiting for fresh HUD data") |
+| over 50 ms and under 250 ms | the measurement; a live cue becomes held and keeps fading with the reading's age, otherwise "Waiting for fresh HUD data" |
 | 250 ms or more, unknown, capture failed, Deadlock not focused | nothing |
 
 Rejected HUD reads never refresh the timestamp. The 50 ms limit matches the assessor's continuity
 limit. It is applied by age rather than per read because single rejections are common: 17.2% of
 decoded frames in the full movement test below. The capture sequence still counts rejected reads,
 so the estimator sees the gap. Replay playback applies the same rule, measuring age as the playback
-time since the reading shown; a paused or scrubbed reading is shown as recorded. In the two recorded
-sessions no graded reading was followed by a gap longer than 28.6 ms, so the withdrawal has only been
-exercised by removing readings from a recording.
+time since the reading shown; a paused or scrubbed reading is shown as recorded. In the two Violet
+sessions and one later live session no graded reading was followed by a gap longer than 33.3 ms, so
+the hold after a stall has only been exercised by removing readings from a recording.
+
+On that live session (124 s, 2.9% of reads rejected, recorded before the input fix), simulating the
+overlay at 144 Hz gave 2.1 headline changes per second of flight, down from 26, with a median of
+472 ms between changes. Graded time rose from 1.8% to 17% of 81.7 s in flight. The panel was neutral
+for 38% of flight, live for 17%, held for 29% and showing a verdict for 16%. Most remaining neutral
+time is input timing that the recording marked uncertain, ramps and turns still settling.
 
 **Window.** A topmost layered WPF window with `WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`
 added before it is first shown, `ShowActivated = false` and `SWP_NOACTIVATE` on every move. It cannot
@@ -174,7 +205,8 @@ on the first airborne frame. It closes the segment on:
 
 The segment ends at the last airborne or impulse frame, and impulse tails are kept. It is published
 only if the airborne span is at least 0.15 s. Graded time is credited only between consecutive
-capture sequences at most 50 ms apart and in the same zone at both ends. Over-strafing and predicted
+accepted readings at most 50 ms apart with the same zone at both ends, even across a rejected read.
+Over-strafing and predicted
 speed loss both count as over. View turn-backs are reversals of unwrapped yaw beyond 1.5° of
 hysteresis; the initial turn direction is not a reversal. A key switch (left alone to right alone, or back)
 is timed at the midpoint between the last reading on one side and the first on the other, with half
@@ -222,16 +254,22 @@ These test the estimator with known timing, **not** the game or the provisional 
 
 Replaying the two Violet sessions with the Default profile gave the following coverage. Feedback
 columns count readings, not ticks; a cue can span several readings, and a jump can have several cues.
+The earlier figures are from before the history was bridged across rejected and repeated reads and
+before speeds outside 200-430 u/s and arcs after a second launch were graded.
 
-| Session | Readings | Turn faster | Maintain | Turn slower | Distinct cue starts |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Mixed | 21,248 | 41 | 252 | 65 | 26 |
-| Controlled | 26,642 | 12 | 294 | 111 | 28 |
+| Session | Readings | Turn faster | Maintain | Turn slower | Distinct cue starts | Estimated speed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mixed | 21,248 | 170 (was 41) | 823 (was 252) | 435 (was 65) | 66 (was 26) | 126 |
+| Controlled | 26,642 | 75 (was 12) | 945 (was 294) | 369 (was 111) | 50 (was 28) | 14 |
 
-All nine fixed-view controls and all four [suspected second launches](calibration.md#controlled-follow-up-violet)
-in the controlled session remained neutral. The latter check covers 55.43-56.75, 58.13-59.45,
-92.72-94.06 and 110.43-111.75 seconds from the first reading. These are checks on when the trainer
-withholds feedback, not independent labels for the turns it grades.
+All nine fixed-view controls in the controlled session remained neutral. These are checks on when
+the trainer withholds feedback, not independent labels for the turns it grades. The four
+[suspected second launches](calibration.md#controlled-follow-up-violet), at 55.43-56.75, 58.13-59.45,
+92.72-94.06 and 110.43-111.75 seconds from the first reading, used to stay neutral; they are now graded
+from about 0.1 s after the launch, once the arc fits gravity again. In the last one the angle stayed at
+93-96°, past the 91° speed-loss edge, for 0.5 s while the measured speed fell from 424 to 352 u/s. The
+model alone predicts about 50 u/s² of that 135 u/s² loss; the rest is close to the 82 u/s² coasting loss
+measured with no keys held.
 
 **Not established:** <=1° bias and RMS during turns at 500 u/s, <=50 ms p95 input-to-display latency,
 and actual game CPU/GPU impact. On the controlled window, WGC `SystemRelativeTime` occasionally led
