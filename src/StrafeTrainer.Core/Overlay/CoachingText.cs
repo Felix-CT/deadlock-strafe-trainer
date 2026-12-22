@@ -34,7 +34,8 @@ public readonly record struct CoachingText(string Headline, string Detail, Overl
     {
         if (assessment.Zone is { } zone)
         {
-            return ForZone(zone);
+            var cue = ForZone(zone);
+            return assessment.Estimated ? cue with { Detail = cue.Detail + " · estimated speed" } : cue;
         }
 
         var state = assessment.Motion.State;
@@ -45,7 +46,6 @@ public readonly record struct CoachingText(string Headline, string Detail, Overl
             StrafeFeedback.NoFlight => "No clear flight data",
             StrafeFeedback.NoHeading => "No horizontal heading",
             StrafeFeedback.NoLockout => "No lockout at this speed",
-            StrafeFeedback.OutsideRange => "Speed not clearly within 200-430 u/s",
             StrafeFeedback.InputUncertain => "Input timing uncertain",
             StrafeFeedback.SideKeyRequired => "Requires left or right alone",
             StrafeFeedback.NotTurning => "No steady turn toward the held key",

@@ -51,15 +51,31 @@ public sealed class StrafeAssessorTests
     }
 
     [Fact]
+    public void GradesEverySpeedAboveTheCapAndMarksExtrapolatedSpeeds()
+    {
+        var model = new AirStrafeModel(HeroProfiles.Default);
+        // The whole speed interval must lie inside 200–430 u/s; SpeedError is 0.5 here.
+        foreach (var (speed, estimated) in new[] { (200.0, true), (200.5, false), (429.5, false), (429.9, true), (650.0, true) })
+        {
+            var assessor = new StrafeAssessor(HeroProfiles.Default);
+            var middle = (model.EdgesAt(speed).LockoutDegrees + StrafeZoneEdges.PerpendicularDegrees) / 2;
+            var turn = Turn(middle) with { PreStepVelocity = new Vector2D(speed, 0) };
+            var settling = assessor.Update(turn);
+            Assert.Equal(StrafeFeedback.Settling, settling.Feedback);
+            Assert.Equal(estimated, settling.Estimated);
+            var result = assessor.Update(turn with { Time = 0.050 });
+            Assert.Equal(StrafeZone.SweetSpot, result.Zone);
+            Assert.Equal(estimated, result.Estimated);
+        }
+    }
+
+    [Fact]
     public void SpeedConfidenceNeedsTheFullIntervalAndAnActualLockout()
     {
         var assessor = new StrafeAssessor(HeroProfiles.Default);
         var turn = Turn(82);
-        foreach (var speed in new[] { 200.0, 429.9 })
-        {
-            var sample = turn with { PreStepVelocity = new Vector2D(speed, 0) };
-            Assert.Equal(StrafeFeedback.OutsideRange, assessor.Update(sample).Feedback);
-        }
+        Assert.Equal(StrafeFeedback.UncertainAngle, assessor.Update(turn with { SpeedError = double.NaN }).Feedback);
+        Assert.Equal(StrafeFeedback.UncertainAngle, assessor.Update(turn with { SpeedError = -1 }).Feedback);
 
         var slow = turn with { PreStepVelocity = new Vector2D(80, 0) };
         Assert.Equal(StrafeFeedback.NoLockout, assessor.Update(slow).Feedback);
@@ -114,8 +130,8 @@ public sealed class StrafeAssessorTests
             Turn(83) with { State = MovementState.GroundedOrSliding },
             Turn(83) with { State = MovementState.Impulse },
             Turn(83) with { State = MovementState.NoData },
-            Turn(83) with { PreStepVelocity = new Vector2D(500, 0) },
-            Turn(83) with { PreStepVelocity = new Vector2D(150, 0) },
+            Turn(83) with { SpeedError = double.PositiveInfinity },
+            Turn(83) with { PreStepVelocity = new Vector2D(80, 0) },
         })
         {
             var assessor = new StrafeAssessor(HeroProfiles.Default);
