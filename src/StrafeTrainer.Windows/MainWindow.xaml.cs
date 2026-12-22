@@ -399,7 +399,7 @@ public partial class MainWindow : Window
         }
 
         var text = frame.Text;
-        Feedback.Text = frame.IsGraded ? $"{text.Headline}   /   {text.Detail}" : $"Neutral   /   {text.Headline}";
+        Feedback.Text = $"{frame.Mode}   /   {text.Headline}   /   {text.Detail}";
         var motion = frame.Assessment.Motion;
         Estimate.Text = motion.PreStepVelocity is { } velocity
             ? $"Pre-step XY {velocity.Length:F1} u/s" : "Pre-step estimate unavailable";

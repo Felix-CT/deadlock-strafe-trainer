@@ -40,7 +40,10 @@ public sealed class AngleGauge : FrameworkElement
     {
         var width = ActualWidth;
         dc.DrawRoundedRectangle(OverlayPalette.Track, null, new Rect(0, BarTop, width, BarHeight), 3, 3);
-        var frame = _frame;
+
+        // A held cue keeps its own needle and zone, fading with its age, instead of dropping to neutral.
+        var frame = _frame?.Shown;
+        var cue = _frame?.CueOpacity ?? 1;
         if (frame?.Edges is not { HasLockout: true } edges || width < 40)
         {
             return;
@@ -68,6 +71,7 @@ public sealed class AngleGauge : FrameworkElement
         var angle = frame.Side != 0 ? frame.Side * theta : Math.Abs(theta);
         var error = Math.Max(frame.AngleErrorDegrees, 0.3);
         var brush = frame.IsGraded ? Brushes.White : OverlayPalette.Neutral;
+        dc.PushOpacity(cue);
         dc.PushOpacity(0.35);
         dc.DrawRectangle(brush, null, new Rect(X(angle - error), BarTop - 3, Math.Max(X(angle + error) - X(angle - error), 1),
             BarHeight + 6));
@@ -91,6 +95,8 @@ public sealed class AngleGauge : FrameworkElement
             dc.DrawGeometry(brush, null, geometry);
         }
 
+        dc.Pop();
+
         void Band(StrafeZone band, double from, double to, string label)
         {
             if (to <= low || from >= high || to - from <= 0)
@@ -100,7 +106,7 @@ public sealed class AngleGauge : FrameworkElement
 
             var left = X(from);
             var right = X(to);
-            dc.PushOpacity(zone == band ? 0.95 : 0.35);
+            dc.PushOpacity(zone == band ? 0.35 + (0.6 * cue) : 0.35);
             dc.DrawRectangle(OverlayPalette.For(band), null, new Rect(left, BarTop, right - left, BarHeight));
             dc.Pop();
             var text = OverlayPalette.Label(this, label, 10, zone == band ? OverlayPalette.Text : OverlayPalette.Muted, zone == band);
