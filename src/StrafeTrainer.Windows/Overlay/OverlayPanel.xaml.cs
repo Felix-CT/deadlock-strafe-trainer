@@ -57,7 +57,7 @@ public partial class OverlayPanel : UserControl
 
     /// <summary>
     /// Formats the numbers beside the dial: the flight's graded time and speed change in verdict mode,
-    /// otherwise the measured values of <see cref="OverlayFrame.Shown"/>, matching what the dial draws.
+    /// otherwise the measured values of <see cref="OverlayFrame.ShownFrame"/>, matching what the dial draws.
     /// </summary>
     internal static string Describe(OverlayFrame? frame)
     {
@@ -73,7 +73,7 @@ public partial class OverlayPanel : UserControl
             return text.ToString();
         }
 
-        frame = frame?.Shown;
+        frame = frame?.ShownFrame();
         if (frame?.Speed is { } speed)
         {
             text.Append($"Speed   {speed:F0} u/s");

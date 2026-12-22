@@ -59,7 +59,7 @@ public sealed class StrafeDial : FrameworkElement
         }
 
         // A held cue draws its own measurement, faded by its age, so the dial does not jump to a neutral reading.
-        var shown = frame.Shown;
+        var shown = frame.ShownFrame();
         var cue = frame.CueOpacity;
         if (shown.Speed is null)
         {

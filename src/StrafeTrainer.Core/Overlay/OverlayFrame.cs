@@ -63,18 +63,30 @@ public sealed record OverlayFrame(int Sequence, StrafeAssessment Assessment, dou
         : ShowVerdict && LastReview is not null ? OverlayMode.Verdict
         : OverlayMode.Neutral;
 
-    /// <summary>The frame whose measurement the dial and gauge draw: the held cue in held mode, otherwise this frame.</summary>
-    public OverlayFrame Shown => Mode == OverlayMode.Held ? HeldCue! : this;
+    /// <summary>
+    /// Seconds since this frame's capture with no newer accepted reading, set by <see cref="Expire"/>;
+    /// zero for a frame as captured.
+    /// </summary>
+    public double StaleSeconds { get; init; }
+
+    /// <summary>
+    /// The frame whose measurement the dial and gauge draw: the held cue in held mode, otherwise this
+    /// frame. A method rather than a property so the record's generated printout does not recurse.
+    /// </summary>
+    public OverlayFrame ShownFrame() => Mode == OverlayMode.Held ? HeldCue! : this;
 
     /// <summary>Opacity a held cue reaches at the end of <see cref="OverlayPipeline.HoldSeconds"/>.</summary>
     public const double HeldMinimumOpacity = 0.4;
 
     /// <summary>
-    /// How strongly to draw the cue: 1 unless held, then fading linearly with the held cue's age toward
-    /// <see cref="HeldMinimumOpacity"/>. A brief gap barely dims the cue, so a cue that returns does not blink.
+    /// How strongly to draw the cue: 1 unless held, then fading linearly toward
+    /// <see cref="HeldMinimumOpacity"/> with the held cue's age, which includes
+    /// <see cref="StaleSeconds"/> so the fade continues through a capture stall. A brief gap barely
+    /// dims the cue, so a cue that returns does not blink.
     /// </summary>
     public double CueOpacity => Mode != OverlayMode.Held ? 1
-        : 1 - (1 - HeldMinimumOpacity) * Math.Clamp((Time - HeldCue!.Time) / OverlayPipeline.HoldSeconds, 0, 1);
+        : 1 - (1 - HeldMinimumOpacity)
+            * Math.Clamp((Time + StaleSeconds - HeldCue!.Time) / OverlayPipeline.HoldSeconds, 0, 1);
 
     /// <summary>Headline, detail and tone for the current <see cref="Mode"/>.</summary>
     public CoachingText Text => Mode switch
@@ -120,8 +132,12 @@ public sealed record OverlayFrame(int Sequence, StrafeAssessment Assessment, dou
         }
     }
 
-    /// <summary>Withdraws the live cue after a capture stall, holding it, without discarding the measurement.</summary>
-    public OverlayFrame Expire() => Expired ? this : this with { Expired = true, HeldCue = IsGraded ? this : HeldCue };
+    /// <summary>
+    /// Turns a live cue into a held one after a capture stall without discarding the measurement.
+    /// </summary>
+    /// <param name="staleSeconds">Seconds since capture with no newer accepted reading.</param>
+    public OverlayFrame Expire(double staleSeconds) =>
+        this with { Expired = true, HeldCue = IsGraded ? this : HeldCue, StaleSeconds = staleSeconds };
 
     /// <summary>+1 for left alone, −1 for right alone, otherwise 0.</summary>
     public static int SideOf(MovementKeys keys) => keys switch

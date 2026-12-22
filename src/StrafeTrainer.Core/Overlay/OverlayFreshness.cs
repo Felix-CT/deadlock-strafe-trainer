@@ -16,6 +16,9 @@ public static class OverlayFreshness
     /// <summary>Age after which the overlay is hidden entirely.</summary>
     public const double HideAfterSeconds = 0.250;
 
+    /// <summary>Smallest fade of a held cue worth a redraw while its reading ages.</summary>
+    public const double OpacityStep = 0.05;
+
     /// <summary>
     /// Returns <paramref name="latest"/> while fresh, its expired form while aging, and null when it
     /// is missing, too old or of unknown age.
@@ -27,6 +30,16 @@ public static class OverlayFreshness
             return null;
         }
 
-        return ageSeconds > ExpireAfterSeconds ? latest.Expire() : latest;
+        return ageSeconds > ExpireAfterSeconds ? latest.Expire(ageSeconds) : latest;
     }
+
+    /// <summary>
+    /// Whether drawing <paramref name="next"/> would look the same as the <paramref name="drawn"/>
+    /// frame: it is the same frame, or both are expired forms of one reading whose held cue has faded
+    /// by less than <see cref="OpacityStep"/>. Lets a poll loop skip redundant redraws.
+    /// </summary>
+    public static bool LooksUnchanged(OverlayFrame? next, OverlayFrame? drawn) =>
+        ReferenceEquals(next, drawn)
+        || (next is { Expired: true } && drawn is { Expired: true } && next.Sequence == drawn.Sequence
+            && Math.Abs(next.CueOpacity - drawn.CueOpacity) < OpacityStep);
 }

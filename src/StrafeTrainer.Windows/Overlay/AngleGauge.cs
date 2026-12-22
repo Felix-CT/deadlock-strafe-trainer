@@ -42,7 +42,7 @@ public sealed class AngleGauge : FrameworkElement
         dc.DrawRoundedRectangle(OverlayPalette.Track, null, new Rect(0, BarTop, width, BarHeight), 3, 3);
 
         // A held cue keeps its own needle and zone, fading with its age, instead of dropping to neutral.
-        var frame = _frame?.Shown;
+        var frame = _frame?.ShownFrame();
         var cue = _frame?.CueOpacity ?? 1;
         if (frame?.Edges is not { HasLockout: true } edges || width < 40)
         {

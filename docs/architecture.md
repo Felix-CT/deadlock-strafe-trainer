@@ -144,7 +144,7 @@ frame's `Mode`:
   [NeutralReasonFilter](../src/StrafeTrainer.Core/Overlay/NeutralReasonFilter.cs). The first reason
   shows at once; a different one replaces it only after persisting for 0.15 s.
 
-The dial and gauge draw `Shown`, the held cue in held mode and otherwise the frame itself.
+The dial and gauge draw `ShownFrame()`, the held cue in held mode and otherwise the frame itself.
 [CoachingText](../src/StrafeTrainer.Core/Overlay/CoachingText.cs) holds the wording for both the
 overlay and the replay details. `ForReview` names the zone with at least half of the graded time,
 or says the jump was mixed or had less than 0.1 s graded.
@@ -158,7 +158,7 @@ WPF frame and applies [OverlayFreshness](../src/StrafeTrainer.Core/Overlay/Overl
 | Age of last accepted reading | Shown |
 | --- | --- |
 | up to 50 ms | the frame as published |
-| over 50 ms and under 250 ms | the measurement; a live cue becomes held, otherwise "Waiting for fresh HUD data" |
+| over 50 ms and under 250 ms | the measurement; a live cue becomes held and keeps fading with the reading's age, otherwise "Waiting for fresh HUD data" |
 | 250 ms or more, unknown, capture failed, Deadlock not focused | nothing |
 
 Rejected HUD reads never refresh the timestamp. The 50 ms limit matches the assessor's continuity

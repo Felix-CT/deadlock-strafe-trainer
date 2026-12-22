@@ -57,10 +57,10 @@ public sealed class OverlayPipelineTests
                     break;
             }
 
-            var expired = frame.Expire();
+            var expired = frame.Expire(0.1);
             Assert.False(expired.IsGraded);
             Assert.Equal(frame.IsGraded ? OverlayMode.Held : frame.Mode, expired.Mode);
-            Assert.Equal(frame.Shown.ThetaDegrees, expired.Shown.ThetaDegrees);
+            Assert.Equal(frame.ShownFrame().ThetaDegrees, expired.ShownFrame().ThetaDegrees);
         }
 
         // A key switch withdraws the live cue, which is then held rather than dropped.
@@ -69,6 +69,9 @@ public sealed class OverlayPipelineTests
             .ToArray();
         Assert.NotEmpty(switches);
         Assert.All(switches, i => Assert.Same(DemoView[i - 1], DemoView[i].HeldCue));
+
+        // Frames in every mode can be printed, e.g. in an assertion message or a debugger watch.
+        Assert.All(DemoView.DistinctBy(f => f.Mode), f => Assert.StartsWith(nameof(OverlayFrame), f.ToString()));
     }
 
     [Fact]
@@ -86,7 +89,7 @@ public sealed class OverlayPipelineTests
             if (view[i].Time - cue.Time <= OverlayPipeline.HoldSeconds)
             {
                 Assert.Equal(OverlayMode.Held, view[i].Mode);
-                Assert.Same(cue, view[i].Shown);
+                Assert.Same(cue, view[i].ShownFrame());
                 Assert.True(view[i].CueOpacity <= opacity);
                 opacity = view[i].CueOpacity;
             }
@@ -172,8 +175,16 @@ public sealed class OverlayPipelineTests
         Assert.NotNull(aging);
         Assert.False(aging.IsGraded);
         Assert.Equal(OverlayMode.Held, aging.Mode);
-        Assert.Same(graded, aging.Shown);
+        Assert.Same(graded, aging.ShownFrame());
         Assert.EndsWith(" · held", aging.Text.Detail);
+
+        // The held cue keeps fading through a stall at the rate the pipeline uses once readings resume.
+        var stalled = OverlayFreshness.Apply(graded, 0.15)!;
+        Assert.Equal(1 - (1 - OverlayFrame.HeldMinimumOpacity) * 0.15 / OverlayPipeline.HoldSeconds, stalled.CueOpacity, 9);
+        Assert.True(OverlayFreshness.LooksUnchanged(aging, OverlayFreshness.Apply(graded, 0.06)));
+        Assert.False(OverlayFreshness.LooksUnchanged(stalled, aging));
+        Assert.False(OverlayFreshness.LooksUnchanged(OverlayFreshness.Apply(DemoView[0], 0.06), aging));
+
         var neutral = DemoView.First(f => f.Mode == OverlayMode.Neutral);
         Assert.Equal("Waiting for fresh HUD data", OverlayFreshness.Apply(neutral, 0.1)!.Text.Detail);
         Assert.Null(OverlayFreshness.Apply(graded, 0.25));

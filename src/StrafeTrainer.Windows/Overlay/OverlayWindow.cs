@@ -104,8 +104,8 @@ public sealed class OverlayWindow : Window
 
         Place(Placement(client, _aspect));
 
-        // An expiring frame is recreated on every poll; redraw it only once per reading.
-        if (!(frame.Expired && _panel.Frame is { Expired: true } shown && shown.Sequence == frame.Sequence))
+        // An expiring frame is recreated on every poll; redraw it only as its held cue visibly fades.
+        if (!OverlayFreshness.LooksUnchanged(frame, _panel.Frame))
         {
             _panel.Show(frame);
         }
