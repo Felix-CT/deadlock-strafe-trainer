@@ -96,13 +96,11 @@ public sealed record JumpReview
             {
                 var previous = samples[i - 1];
                 var dt = sample.Time - previous.Time;
-                if (sample.Sequence != previous.Sequence + 1)
+                RejectedReads += Math.Max(sample.Sequence - previous.Sequence - 1, 0);
+                if (dt is > 0 and <= MaxCreditedIntervalSeconds && sample.Zone is { } zone && previous.Zone == zone)
                 {
-                    RejectedReads += Math.Max(sample.Sequence - previous.Sequence - 1, 0);
-                }
-                else if (dt is > 0 and <= MaxCreditedIntervalSeconds && sample.Zone is { } zone && previous.Zone == zone)
-                {
-                    // Credit only intervals whose both ends carry the same confirmed cue.
+                    // Credit only short intervals whose both ends carry the same confirmed cue, even
+                    // across a rejected read, matching the estimator's continuity limit.
                     switch (zone)
                     {
                         case StrafeZone.Lockout:

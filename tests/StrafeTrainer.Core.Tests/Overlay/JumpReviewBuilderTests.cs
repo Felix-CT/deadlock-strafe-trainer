@@ -36,7 +36,7 @@ public sealed class JumpReviewBuilderTests
     }
 
     [Fact]
-    public void CreditsOnlyContinuousIntervalsWithTheSameConfirmedCue()
+    public void CreditsShortIntervalsWithTheSameConfirmedCueEvenAcrossRejectedReads()
     {
         var builder = new JumpReviewBuilder();
         var sweet = StrafeZone.SweetSpot;
@@ -45,6 +45,8 @@ public sealed class JumpReviewBuilderTests
             builder.Add(Sample(i + 1, i * 0.005, zone: sweet));
         }
 
+        // Rejected reads inside the 50 ms continuity limit are bridged, as the estimator does;
+        // a 60 ms stall and a change of cue are not credited.
         builder.Add(Sample(23, 0.105, zone: sweet));
         builder.Add(Sample(24, 0.110, zone: sweet));
         builder.Add(Sample(25, 0.170, zone: sweet));
@@ -54,13 +56,39 @@ public sealed class JumpReviewBuilderTests
             builder.Add(Sample(27 + i, 0.180 + i * 0.005, zone: sweet));
         }
 
-        // Three rejected reads in a row are three unread frames, and the interval is not credited.
         builder.Add(Sample(50, 0.280, zone: sweet));
         var review = builder.Add(Sample(51, 0.285, MovementState.GroundedOrSliding))!;
         Assert.Equal(4, review.RejectedReads);
-        Assert.Equal(0.100 + 0.005 + 0.095, review.SweetSeconds, 9);
+        Assert.Equal(0.100 + 0.010 + 0.095 + 0.005, review.SweetSeconds, 9);
         Assert.Equal(0, review.UnderSeconds);
         Assert.Equal(review.SweetSeconds, review.GradedSeconds);
+    }
+
+    [Fact]
+    public void VerdictNamesTheDominantZoneOrSaysTooLittleWasGraded()
+    {
+        var sweet = CoachingText.ForReview(Review((StrafeZone.SweetSpot, 31), (StrafeZone.Lockout, 11)));
+        Assert.Equal(new("Mostly sweet spot",
+            "Last jump: sweet 75% · under 25% · over 0% — keep that turn rate", OverlayTone.Sweet), sweet);
+
+        var mixed = CoachingText.ForReview(
+            Review((StrafeZone.SweetSpot, 21), (StrafeZone.Lockout, 21), (StrafeZone.SpeedLoss, 21)));
+        Assert.Equal(new("Mixed strafing",
+            "Last jump: sweet 33% · under 33% · over 33% — aim for a steadier turn", OverlayTone.Neutral), mixed);
+
+        var over = CoachingText.ForReview(Review((StrafeZone.OverStrafe, 21), (StrafeZone.SpeedLoss, 21)));
+        Assert.Equal(("Mostly over-strafing", OverlayTone.Over), (over.Headline, over.Tone));
+
+        var little = CoachingText.ForReview(Review((StrafeZone.SweetSpot, 11)));
+        Assert.Equal(new("Too little graded strafing", "Last jump: 0.05 s graded of 0.05 s observed",
+            OverlayTone.Neutral), little);
+    }
+
+    private static JumpReview Review(params (StrafeZone Zone, int Count)[] runs)
+    {
+        var samples = runs.SelectMany(run => Enumerable.Repeat(run.Zone, run.Count))
+            .Select((zone, i) => Sample(i + 1, i * 0.005, zone: zone)).ToArray();
+        return new JumpReview(samples, truncated: false);
     }
 
     [Fact]

@@ -2,14 +2,14 @@ namespace StrafeTrainer.Core.Overlay;
 
 /// <summary>
 /// Decides what a live overlay may draw from the latest accepted reading, given its age. Rejected
-/// HUD reads never refresh a reading, so a stalled or unreadable HUD withdraws the cue, then
-/// hides the overlay. The previous cue is never held or faded.
+/// HUD reads never refresh a reading, so a stalled or unreadable HUD turns a live cue into a held
+/// one (see <see cref="OverlayFrame.Expire"/>), then hides the overlay.
 /// </summary>
 public static class OverlayFreshness
 {
     /// <summary>
-    /// Age after which the cue is withdrawn while the last measurement stays visible. Matches the
-    /// 50 ms continuity limit the assessor applies between readings.
+    /// Age after which a live cue is shown as held while the last measurement stays visible. Matches
+    /// the 50 ms continuity limit the assessor applies between readings.
     /// </summary>
     public const double ExpireAfterSeconds = 0.050;
 
