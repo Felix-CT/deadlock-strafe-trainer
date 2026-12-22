@@ -43,11 +43,18 @@ public sealed record HeroProfile
     public double AirControlMultiplier { get; init; } = 1.0;
 
     /// <summary>
-    /// Base air-acceleration budget in u/s² (Source: <c>sv_airaccelerate × wishspeed</c>), before
+    /// Slow-speed air-acceleration budget in u/s² (Source: <c>sv_airaccelerate × wishspeed</c>), before
     /// <see cref="AirAccelerationMultiplier"/>. The initializer preserves the schema v1 fallback
     /// for files omitting this field; <see cref="HeroProfiles.Default"/> sets the current estimate.
     /// </summary>
     public double AirAcceleration { get; init; } = 3000.0;
+
+    /// <summary>
+    /// Scale the budget with the base cap relative to its slow value. Omitted in older profiles,
+    /// which use constant acceleration even when their cap varies.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ScaleAccelerationWithCap { get; init; }
 
     /// <summary>Multiplier applied to <see cref="AirAcceleration"/> (for example Celeste ×1.10).</summary>
     public double AirAccelerationMultiplier { get; init; } = 1.0;
@@ -76,7 +83,7 @@ public sealed record HeroProfile
     [JsonIgnore]
     public double TickInterval => 1.0 / TickRate;
 
-    /// <summary>Per-tick acceleration budget <c>A</c> in u/s, including the hero multiplier.</summary>
+    /// <summary>Slow-speed budget in u/s per tick, including the acceleration multiplier.</summary>
     [JsonIgnore]
     public double AccelPerTick => AirAcceleration * AirAccelerationMultiplier / TickRate;
 
@@ -88,6 +95,17 @@ public sealed record HeroProfile
     /// <param name="horizontalSpeed">Horizontal speed in u/s before the tick's acceleration.</param>
     /// <returns>The cap in u/s, including the hero multiplier.</returns>
     public double CapAt(double horizontalSpeed) => AirControl.CapAt(horizontalSpeed) * AirControlMultiplier;
+
+    /// <summary>Gets the acceleration budget <c>A</c> for the horizontal speed before this tick.</summary>
+    /// <param name="horizontalSpeed">Pre-step XY speed in u/s.</param>
+    /// <returns>Speed available along the wish direction in u/s, before the projection limit.</returns>
+    public double AccelPerTickAt(double horizontalSpeed) => BudgetForBaseCap(AirControl.CapAt(horizontalSpeed));
+
+    internal double MaxAccelPerTick => BudgetForBaseCap(Math.Max(AirControl.SlowCap, AirControl.FastCap));
+
+    // Cap-only boosts and the hero's acceleration multiplier are independent.
+    private double BudgetForBaseCap(double cap) =>
+        ScaleAccelerationWithCap ? AccelPerTick * (cap / AirControl.SlowCap) : AccelPerTick;
 
     /// <summary>
     /// Returns a copy with the air-control cap multiplied, for temporary boosts such as the

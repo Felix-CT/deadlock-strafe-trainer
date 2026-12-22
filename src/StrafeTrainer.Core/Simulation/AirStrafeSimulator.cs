@@ -79,7 +79,7 @@ public sealed class AirStrafeSimulator
             theta,
             zone,
             profile.CapAt(before.Speed),
-            profile.AccelPerTick);
+            profile.AccelPerTickAt(before.Speed));
     }
 
     /// <summary>Simulates several ticks, asking a controller for the input of each one.</summary>

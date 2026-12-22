@@ -2,7 +2,7 @@ namespace StrafeTrainer.Core.Physics;
 
 /// <summary>Built-in hero profiles.</summary>
 /// <remarks>
-/// Violet supplies the provisional ordinary-speed estimate. Celeste applies community multipliers;
+/// Violet supplies the provisional speed curve. Celeste applies community multipliers;
 /// all other heroes use the default extrapolation.
 /// </remarks>
 public static class HeroProfiles
@@ -14,15 +14,17 @@ public static class HeroProfiles
     public const double DashJumpAirControlBoost = 1.3;
 
     /// <summary>
-    /// Provisional estimate for heroes without special air movement. The acceleration was
-    /// measured only on Violet at ordinary speeds, not across the fast-cap transition.
+    /// Provisional estimate for heroes without special air movement. Both the cap and budget
+    /// fall as horizontal speed rises from 600 to 800 u/s.
     /// </summary>
     public static HeroProfile Default { get; } = new()
     {
         Hero = "Default",
+        AirControl = new AirControlCurve { BlendWidth = 200 },
         AirAcceleration = 800,
-        Source = "Provisional for untested heroes. Violet practice logs at 200-430 u/s support "
-            + "12.5 u/s per tick at 64 Hz and a slow cap of 80. Fast cap and transition unverified.",
+        ScaleAccelerationWithCap = true,
+        Source = "Provisional Violet estimate: base cap 80 to 50 across 600-800 horizontal u/s, "
+            + "with acceleration of 10 times the base cap per second. Other heroes untested.",
         Confidence = ProfileConfidence.Hypothesis,
     };
 
@@ -31,9 +33,9 @@ public static class HeroProfiles
     {
         Hero = "Violet",
         GameBuild = "Street Brawl Hotfix - 12-19-2026",
-        CheckedOn = new DateOnly(2026, 12, 20),
-        Source = "Two normal-settings practice runs without items. Ordinary-speed estimate only; "
-            + "high speeds, temporary boosts and drag remain provisional.",
+        CheckedOn = new DateOnly(2026, 12, 21),
+        Source = "Normal-settings jumps and vent launches without items support a 600-800 u/s "
+            + "cap blend and proportional acceleration. Dash boosts and drag not modeled.",
     };
 
     /// <summary>

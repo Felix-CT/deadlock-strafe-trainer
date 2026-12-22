@@ -114,7 +114,7 @@ public static class PracticeDemo
                 Velocity = velocity,
             };
             ticks.Add(new SimulatedTick(state, next, new StrafeInput(next.ViewYawDegrees, MovementKeys.Forward),
-                null, null, profile.CapAt(state.Speed), profile.AccelPerTick));
+                null, null, profile.CapAt(state.Speed), profile.AccelPerTickAt(state.Speed)));
             state = next;
         }
 

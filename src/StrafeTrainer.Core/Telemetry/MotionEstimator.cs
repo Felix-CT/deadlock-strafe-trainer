@@ -42,7 +42,7 @@ public sealed class MotionEstimator
 
         _tick = profile.TickInterval;
         _yawLead = yawLeadSeconds;
-        _classifier = new MovementStateClassifier(profile.EffectiveGravity, profile.AccelPerTick * profile.TickRate);
+        _classifier = new MovementStateClassifier(profile.EffectiveGravity, profile.MaxAccelPerTick * profile.TickRate);
     }
 
     /// <summary>Forgets all readings, for example when a capture ends.</summary>

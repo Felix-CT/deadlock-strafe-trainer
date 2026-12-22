@@ -6,6 +6,7 @@ using StrafeTrainer.Core.Geometry;
 using StrafeTrainer.Core.Input;
 using StrafeTrainer.Core.Physics;
 using StrafeTrainer.Core.Simulation;
+using StrafeTrainer.Core.Telemetry;
 
 namespace StrafeTrainer.Windows;
 
@@ -41,15 +42,12 @@ public partial class AngleLab : Window
         var speed = Speed.Value;
         var theta = Angle.Value;
         var profile = Profile;
-        var evidence = "Provisional: tested only on Violet at 200-430 u/s";
-        if (profile == HeroProfiles.Violet)
+        var evidence = profile == HeroProfiles.Celeste
+            ? "Provisional: Celeste multipliers untested"
+            : "Provisional model based on Violet practice";
+        if (speed is < StrafeAssessor.CalibratedMinSpeed or > StrafeAssessor.CalibratedMaxSpeed)
         {
-            evidence = speed is >= 200 and <= 430
-                ? "Violet practice estimate" : "Provisional outside Violet's 200-430 u/s trials";
-        }
-        else if (profile == HeroProfiles.Celeste)
-        {
-            evidence = "Provisional: Celeste multipliers untested";
+            evidence += " · estimated speed";
         }
 
         ModelNote.Text = $"{evidence}. One simulated tick, no drag. Not a live reading.";
