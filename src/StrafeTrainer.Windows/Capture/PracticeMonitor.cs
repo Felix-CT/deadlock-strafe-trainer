@@ -104,7 +104,8 @@ internal sealed class PracticeMonitor : IDisposable
         var last = _latest;
         if (!GlyphReader.TryRead(pixels, time, _previous, out var sample, out var confidence))
         {
-            _input!.Pause();
+            // Keep sampling input: the estimator bridges short gaps, and the sampler stops by
+            // itself once no reading has asked for input for 50 ms.
             _latest = new(last.Frames + 1, last.Accepted, null, 0, MovementKeys.None, 0);
             return;
         }
@@ -138,7 +139,7 @@ internal sealed class PracticeMonitor : IDisposable
         _previous = sample;
         if (_coach is not null)
         {
-            // Rejected reads leave this untouched, so its age alone withdraws a stale cue.
+            // Rejected reads leave this untouched, so its age alone turns a live cue into a held one.
             _coaching = new(_coach.Update(last.Frames + 1, sample, input, confidence), Stopwatch.GetTimestamp());
         }
 
