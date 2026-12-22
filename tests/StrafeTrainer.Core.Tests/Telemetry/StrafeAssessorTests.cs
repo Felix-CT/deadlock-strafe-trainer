@@ -126,7 +126,7 @@ public sealed class StrafeAssessorTests
     }
 
     [Fact]
-    public void ReviewIsCausalAndCannotBridgeARejectedCapture()
+    public void ReviewIsCausalBridgesARejectedCaptureButNotAStall()
     {
         var frames = Enumerable.Range(0, 60).Select(i =>
         {
@@ -139,8 +139,12 @@ public sealed class StrafeAssessorTests
         Assert.Equal(frames.Length, review.Length);
         Assert.Equal(StrafeFeedback.TurnFaster, review[35].Feedback);
         Assert.Equal(review[..36], StrafeAssessor.Review(frames[..36], HeroProfiles.Default));
+
+        // One unread frame is bridged by time; 55 ms without a reading restarts flight detection.
         var afterGap = StrafeAssessor.Review(frames.Where(f => f.Sequence != 37).ToArray(), HeroProfiles.Default);
-        Assert.All(afterGap[36..], row => Assert.Null(row.Zone));
+        Assert.Equal(review[37..].Select(r => r.Feedback), afterGap[36..].Select(r => r.Feedback));
+        var afterStall = StrafeAssessor.Review(frames.Where(f => f.Sequence is < 37 or > 47).ToArray(), HeroProfiles.Default);
+        Assert.All(afterStall[36..], row => Assert.Null(row.Zone));
     }
 
     private static MotionEstimate Turn(double angle) =>

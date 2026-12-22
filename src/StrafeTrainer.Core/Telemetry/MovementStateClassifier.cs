@@ -3,54 +3,52 @@ using StrafeTrainer.Core.Geometry;
 namespace StrafeTrainer.Core.Telemetry;
 
 /// <summary>Separates flat travel, gravity-driven flight and abrupt velocity changes.</summary>
-internal sealed class MovementStateClassifier(double gravity)
+/// <remarks>
+/// An abrupt change (a jump, double jump, landing or dash) clears the history, so flight is only
+/// reported again after a fresh <see cref="WindowSeconds"/> of evidence that follows a gravity arc,
+/// rising or falling, with a horizontal speed change that air control alone can explain. Sustained
+/// lifts and slopes never pass that test, so they stay ungraded.
+/// </remarks>
+/// <param name="gravity">Effective gravity in units per second squared.</param>
+/// <param name="airAcceleration">Largest horizontal speed change per second that air control can apply.</param>
+internal sealed class MovementStateClassifier(double gravity, double airAcceleration)
 {
+    /// <summary>History needed to compare the two vertical velocity windows.</summary>
+    internal const double WindowSeconds = 0.090;
+
     private Vector3D? _lastVelocity;
     private double _lastVelocityTime;
-    private double _impulseUntil;
 
-    internal void Reset(bool newStream)
-    {
-        _lastVelocity = null;
-        // Losing a glyph must not make an already detected second launch safe to grade.
-        if (newStream)
-        {
-            _impulseUntil = 0;
-        }
-    }
+    internal void Reset() => _lastVelocity = null;
 
     internal MovementState Update(MotionHistory history)
     {
         var current = history[0];
-        var time = current.Timestamp;
         if (HasImpulse(history))
         {
             history.Clear();
             history.Add(current);
-            _impulseUntil = Math.Max(_impulseUntil, time + 0.090);
             return MovementState.Impulse;
         }
 
         if (history.Duration >= 0.045 && IsLevel(history))
         {
-            _impulseUntil = 0;
             return MovementState.GroundedOrSliding;
         }
 
-        if (time < _impulseUntil)
-        {
-            return MovementState.Impulse;
-        }
-
         // Compare two disjoint velocity windows rather than differentiating adjacent rounded Z values.
-        if (gravity <= 0 || history.Duration < 0.090 || history.VelocityAt(0.075, 0.030) is not { } first
+        if (gravity <= 0 || history.Duration < WindowSeconds || history.VelocityAt(0.075, 0.030) is not { } first
             || history.VelocityAt(0.015, 0.030) is not { } last)
         {
             return MovementState.NoData;
         }
 
         var fall = gravity * 0.060;
-        return Math.Abs(first.Z - last.Z - fall) <= 0.20 * fall
+        var speedChange = Math.Abs(last.Horizontal.Length - first.Horizontal.Length);
+        // Double the air-control limit plus reading noise: drag and the cap are not calibrated, but a
+        // dash ending or a launch pad easing off changes speed far faster.
+        var horizontalLimit = 2 * airAcceleration * 0.060 + 20;
+        return Math.Abs(first.Z - last.Z - fall) <= 0.20 * fall && speedChange <= horizontalLimit
             ? MovementState.Airborne : MovementState.NoData;
     }
 
@@ -72,20 +70,9 @@ internal sealed class MovementStateClassifier(double gravity)
 
         if (velocity is { } v)
         {
-            if (v.Z > 350)
-            {
-                // The controlled double jumps stayed airborne for about 1.3 s after launch.
-                _impulseUntil = current.Timestamp + 1.5;
-            }
-
             if (_lastVelocity is { } last)
             {
-                var change = v - last;
-                jump |= change.Length > 55 + 1200 * (current.Timestamp - _lastVelocityTime);
-                if (change.Horizontal.Length > 130)
-                {
-                    _impulseUntil = Math.Max(_impulseUntil, current.Timestamp + 1);
-                }
+                jump |= (v - last).Length > 55 + 1200 * (current.Timestamp - _lastVelocityTime);
             }
 
             _lastVelocity = v;
