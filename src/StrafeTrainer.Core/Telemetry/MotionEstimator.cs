@@ -18,6 +18,7 @@ public sealed class MotionEstimator
 
     private readonly MotionHistory _history = new();
     private readonly MovementStateClassifier _classifier;
+    private readonly DashJumpDetector _dash;
     private readonly double _tick;
     private readonly double? _yawLead;
     private int _sequence;
@@ -43,15 +44,25 @@ public sealed class MotionEstimator
         _tick = profile.TickInterval;
         _yawLead = yawLeadSeconds;
         _classifier = new MovementStateClassifier(profile.EffectiveGravity, profile.MaxAccelPerTick * profile.TickRate);
+        _dash = new DashJumpDetector(profile.EffectiveGravity);
     }
 
     /// <summary>Forgets all readings, for example when a capture ends.</summary>
-    public void Reset() => ClearHistory();
+    public void Reset()
+    {
+        ClearHistory();
+        _dash.Reset();
+    }
 
+    /// <summary>
+    /// Drops the velocity history after a discontinuity. The dash-jump detector keeps the current flight,
+    /// which is confirmed against its arc once flight is seen again.
+    /// </summary>
     private void ClearHistory()
     {
         _history.Clear();
         _classifier.Reset();
+        _dash.Interrupt();
         _sequence = 0;
     }
 
@@ -111,8 +122,10 @@ public sealed class MotionEstimator
 
         _keys = input.Keys;
         _sequence = sequence;
+        MovementSample? previous = _history.Count != 0 ? _history[0] : null;
         _history.Add(sample);
         var state = _classifier.Update(_history);
+        _dash.Observe(previous, state, _history);
         if (state != MovementState.Airborne)
         {
             return empty with { State = state, InputUncertain = uncertain };
@@ -135,11 +148,15 @@ public sealed class MotionEstimator
         }
 
         var horizontal = velocity.Horizontal;
+        // The graded step follows the pre-step velocity by one tick; widen it by the phase allowance.
+        var launch = _dash.Flight;
         var estimate = empty with
         {
             State = state,
             PreStepVelocity = horizontal,
             InputUncertain = uncertain || time - _stableSince < baseline,
+            Launch = launch,
+            DashBoost = launch?.BoostAt(time - age + _tick, phaseError) ?? DashBoost.None,
         };
         if (estimate.InputUncertain || horizontal.Length < 1 || (scalar && horizontal.Length * span < 2)
             || !WishDirection.TryGetWishYaw(_history.At(yawAge).Yaw, input.Keys, out var wish))

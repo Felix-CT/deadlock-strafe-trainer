@@ -3,6 +3,7 @@ using StrafeTrainer.Core.Overlay;
 using StrafeTrainer.Core.Physics;
 using StrafeTrainer.Core.Simulation;
 using StrafeTrainer.Core.Telemetry;
+using StrafeTrainer.Core.Tests.Telemetry;
 
 namespace StrafeTrainer.Core.Tests.Overlay;
 
@@ -191,6 +192,26 @@ public sealed class OverlayPipelineTests
         Assert.Null(OverlayFreshness.Apply(graded, double.NaN));
         Assert.Null(OverlayFreshness.Apply(graded, -0.001));
         Assert.Null(OverlayFreshness.Apply(null, 0));
+    }
+
+    [Fact]
+    public void DashBoostFramesUseBoostedEdgesAndSayTheBoostApplies()
+    {
+        var frames = SyntheticLaunches.Frames(0.8, 635, new SyntheticLaunches.Launch(0.2025, 413, 690));
+        var view = OverlayPipeline.Review(frames, HeroProfiles.Violet);
+        var assessor = new StrafeAssessor(HeroProfiles.Violet);
+        var boosted = view.Where(f => f.Assessment.Motion.DashBoost == DashBoost.Active).ToArray();
+        var plain = view.Where(f => f.Assessment.Motion is { State: MovementState.Airborne, DashBoost: DashBoost.None }
+            && f.Edges is not null).ToArray();
+        Assert.NotEmpty(boosted);
+        Assert.NotEmpty(plain);
+        Assert.All(boosted, f => Assert.Equal(assessor.ModelFor(DashBoost.Active).EdgesAt(f.Speed!.Value), f.Edges));
+        Assert.All(plain, f => Assert.Equal(new AirStrafeModel(HeroProfiles.Violet).EdgesAt(f.Speed!.Value), f.Edges));
+
+        var graded = new StrafeAssessment(boosted[0].Assessment.Motion, StrafeFeedback.Maintain, StrafeZone.SweetSpot, 1, true);
+        Assert.Equal("Sweet spot · dash boost · estimated speed", CoachingText.Describe(graded).Detail);
+        Assert.Equal("Dash boost timing uncertain", CoachingText.Describe(
+            new StrafeAssessment(boosted[0].Assessment.Motion, StrafeFeedback.DashBoostUncertain)).Detail);
     }
 
     private static object Key(OverlayFrame frame) => (frame.Sequence, frame.Assessment, frame.Edges, frame.Mode,

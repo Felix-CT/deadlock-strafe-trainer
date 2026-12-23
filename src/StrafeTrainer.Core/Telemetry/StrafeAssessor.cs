@@ -4,6 +4,12 @@ using StrafeTrainer.Core.Physics;
 namespace StrafeTrainer.Core.Telemetry;
 
 /// <summary>Grades sustained turns above the air-control cap without smoothing across movement or input changes.</summary>
+/// <remarks>
+/// Steps covered by a detected dash-jump boost (<see cref="DashBoost.Active"/>) are graded with the boosted
+/// model. When the boost may or may not apply (<see cref="DashBoost.Uncertain"/>), a step is graded only if
+/// both models agree on the zone and the angle clears every model's boundaries; efficiency is then the lower
+/// of the two.
+/// </remarks>
 public sealed class StrafeAssessor
 {
     /// <summary>Lower bound of the original Violet control range, in horizontal u/s.</summary>
@@ -12,7 +18,11 @@ public sealed class StrafeAssessor
     /// <summary>Upper bound of the original Violet control range, in horizontal u/s.</summary>
     public const double CalibratedMaxSpeed = 430;
 
-    private readonly AirStrafeModel _model;
+    private readonly AirStrafeModel _base;
+    private readonly AirStrafeModel _boosted;
+    private readonly AirStrafeModel[] _baseOnly;
+    private readonly AirStrafeModel[] _boostedOnly;
+    private readonly AirStrafeModel[] _both;
     private MovementKeys _side;
     private StrafeZone? _candidate;
     private double _since;
@@ -20,7 +30,23 @@ public sealed class StrafeAssessor
     private bool _confirmed;
 
     /// <summary>Starts an assessment stream with the same profile as the estimator.</summary>
-    public StrafeAssessor(HeroProfile profile) => _model = new AirStrafeModel(profile);
+    /// <param name="profile">The unboosted hero profile; the dash-jump model is derived from it.</param>
+    public StrafeAssessor(HeroProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        _base = new AirStrafeModel(profile);
+        _boosted = new AirStrafeModel(profile.WithAirMovementBoost(HeroProfiles.DashJumpAirControlBoost));
+        _baseOnly = [_base];
+        _boostedOnly = [_boosted];
+        _both = [_base, _boosted];
+    }
+
+    /// <summary>
+    /// The model whose zone edges describe a step with this boost status: the boosted model while a
+    /// detected dash-jump boost certainly applies, otherwise the unboosted one. Uncertain steps are only
+    /// graded where both models agree, so the unboosted edges stay a valid illustration.
+    /// </summary>
+    public AirStrafeModel ModelFor(DashBoost boost) => boost == DashBoost.Active ? _boosted : _base;
 
     /// <summary>Processes a validated recording in capture order so random seeks are deterministic.</summary>
     public static StrafeAssessment[] Review(IReadOnlyList<SessionFrame> frames, HeroProfile profile)
@@ -64,7 +90,14 @@ public sealed class StrafeAssessor
             return Neutral(motion, StrafeFeedback.NoHeading);
         }
 
-        if (speed <= _model.Profile.CapAt(speed))
+        var models = motion.DashBoost switch
+        {
+            DashBoost.Active => _boostedOnly,
+            DashBoost.Uncertain => _both,
+            _ => _baseOnly,
+        };
+        var lockouts = models.Count(model => speed > model.Profile.CapAt(speed));
+        if (lockouts == 0)
         {
             return Neutral(motion, StrafeFeedback.NoLockout);
         }
@@ -102,16 +135,27 @@ public sealed class StrafeAssessor
             return Neutral(motion, StrafeFeedback.NotTurning);
         }
 
-        var step = _model.Evaluate(speed, theta);
-        if (step.Zone != _candidate)
+        if (lockouts != models.Length)
         {
-            _candidate = step.Zone;
+            return Neutral(motion, StrafeFeedback.DashBoostUncertain);
+        }
+
+        var steps = Array.ConvertAll(models, model => model.Evaluate(speed, theta));
+        var zone = steps[0].Zone;
+        if (steps.Any(step => step.Zone != zone))
+        {
+            return Neutral(motion, StrafeFeedback.DashBoostUncertain);
+        }
+
+        if (zone != _candidate)
+        {
+            _candidate = zone;
             _since = motion.Time;
             _confirmed = false;
         }
 
-        if (!Inside(step.Zone, low, Math.Abs(theta), motion.AngleErrorDegrees)
-            || !Inside(step.Zone, high, Math.Abs(theta), motion.AngleErrorDegrees))
+        if (!models.All(model => Inside(model, zone, low, Math.Abs(theta), motion.AngleErrorDegrees)
+            && Inside(model, zone, high, Math.Abs(theta), motion.AngleErrorDegrees)))
         {
             return Neutral(motion, StrafeFeedback.UncertainAngle);
         }
@@ -121,25 +165,32 @@ public sealed class StrafeAssessor
             return new(motion, StrafeFeedback.Settling, Estimated: estimated);
         }
 
-        var maximum = StrafeMath.MaxSpeedGain(speed, _model.Profile.CapAt(speed), _model.Profile.AccelPerTickAt(speed));
-        if (!(maximum > 0))
+        var efficiency = 1.0;
+        for (var i = 0; i < models.Length; i++)
         {
-            return Neutral(motion, StrafeFeedback.UncertainAngle);
+            var profile = models[i].Profile;
+            var maximum = StrafeMath.MaxSpeedGain(speed, profile.CapAt(speed), profile.AccelPerTickAt(speed));
+            if (!(maximum > 0))
+            {
+                return Neutral(motion, StrafeFeedback.UncertainAngle);
+            }
+
+            efficiency = Math.Min(efficiency, steps[i].SpeedGain / maximum);
         }
 
         _confirmed = true;
-        var cue = step.Zone switch
+        var cue = zone switch
         {
             StrafeZone.Lockout => StrafeFeedback.TurnFaster,
             StrafeZone.SweetSpot => StrafeFeedback.Maintain,
             _ => StrafeFeedback.TurnSlower,
         };
-        return new(motion, cue, step.Zone, Math.Clamp(step.SpeedGain / maximum, 0, 1), estimated);
+        return new(motion, cue, zone, Math.Clamp(efficiency, 0, 1), estimated);
     }
 
-    private bool Inside(StrafeZone zone, double speed, double angle, double error)
+    private bool Inside(AirStrafeModel model, StrafeZone zone, double speed, double angle, double error)
     {
-        var edges = _model.EdgesAt(speed);
+        var edges = model.EdgesAt(speed);
         if (!edges.HasLockout)
         {
             return false;

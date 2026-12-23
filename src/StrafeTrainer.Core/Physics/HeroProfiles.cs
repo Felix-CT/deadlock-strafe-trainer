@@ -8,10 +8,17 @@ namespace StrafeTrainer.Core.Physics;
 public static class HeroProfiles
 {
     /// <summary>
-    /// Reported temporary air-control multiplier after a dash-jump (unverified). Apply it with
-    /// <see cref="HeroProfile.WithAirControlBoost"/>.
+    /// Temporary air-movement multiplier after a dash-jump. Violet fixed-view trials settled at about
+    /// 1.32 times the unboosted cap, and the early rise suggested a similar acceleration gain. Apply it
+    /// with <see cref="HeroProfile.WithAirMovementBoost"/>.
     /// </summary>
     public const double DashJumpAirControlBoost = 1.3;
+
+    /// <summary>Seconds after a dash-jump takeoff during which the boost was still observed.</summary>
+    public const double DashJumpBoostSeconds = 0.25;
+
+    /// <summary>Seconds after a dash-jump takeoff by which the boost had always ended.</summary>
+    public const double DashJumpBoostMaxSeconds = 0.30;
 
     /// <summary>
     /// Provisional estimate for heroes without special air movement. Both the cap and budget
@@ -33,9 +40,10 @@ public static class HeroProfiles
     {
         Hero = "Violet",
         GameBuild = "Street Brawl Hotfix - 12-19-2026",
-        CheckedOn = new DateOnly(2026, 12, 21),
+        CheckedOn = new DateOnly(2026, 12, 22),
         Source = "Normal-settings jumps and vent launches without items support a 600-800 u/s "
-            + "cap blend and proportional acceleration. Dash boosts and drag not modeled.",
+            + "cap blend and proportional acceleration. Fixed-view dash-jumps support a temporary "
+            + "×1.3 boost for about 0.25-0.30 s after takeoff. Drag not modeled.",
     };
 
     /// <summary>

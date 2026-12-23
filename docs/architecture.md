@@ -83,6 +83,81 @@ only after a fresh 90 ms that fits a gravity arc, rising or falling. A falling s
 therefore qualifies, while a ramp, a lift or the push of a dash does not. The states are inferences,
 not game flags.
 
+### Dash-jump detection
+
+[DashJumpDetector](../src/StrafeTrainer.Core/Telemetry/DashJumpDetector.cs) runs inside the estimator
+after the classifier and decides whether the [dash-jump boost](mechanics.md#dash-jump-boost) applies.
+Ground detection rarely succeeds during a 635 u/s dash, so it keys off impulses instead. Each impulse
+reading remembers the reading before it; impulses within 50 ms form one cluster, kept for up to 1 s.
+When flight is confirmed, the gravity arc at the confirmed reading (15 ms old) is extrapolated back
+with [energy conservation](mechanics.md#dash-jump-boost). The oldest impulse whose reading interval,
+widened by 15 ms, contains the extrapolated takeoff is the launch. Its takeoff interval spans that
+reading interval and the extrapolated time, padded by 5 ms.
+
+| Launch | Vertical launch speed `v₀` (±10 u/s allowance) | Horizontal speed |
+| --- | --- | --- |
+| **Dash-jump** | Whole allowance within 370-460 u/s | 600-800 u/s |
+| **Ordinary** | Whole allowance below 315 or above 490 u/s | or outside 520-880 u/s |
+| **Uncertain** | Anything else | |
+
+The ordinary bound sits just above the fastest ordinary jump seen at dash speeds (303 u/s). A double
+jump one or two ticks after a dash-jump replaces the arc before flight is confirmed; the energy from
+the dash takeoff then gives about 305-335 u/s, which this band leaves uncertain.
+
+A flight whose takeoff was not seen, after a capture gap or a start mid-air, keeps the previous
+launch if that arc still predicts the reading (within 3 units and 30 u/s, at most 1 s later).
+Otherwise it is uncertain if a dash-jump launching at 370-460 u/s could have produced the current
+arc within the boost window, and ordinary if not. A non-dash launch while an earlier boost may still
+apply, such as a double jump, gives an uncertain launch over the earlier takeoff interval, because
+whether it ends the boost is unknown. A capture gap or yaw flick interrupts history without
+forgetting the flight; `Reset` forgets it.
+
+Double jumps are not always visible as impulses, so more checks feed the same rule:
+
+- **Bent arc.** If the classifier loses a flight's arc (an impulse or unfit readings) without a
+  capture gap, something changed the motion. A double jump 0.09-0.13 s after a dash-jump shifts the
+  vertical speed by only 10-45 u/s, so the old arc may still predict the resumed readings. The flight
+  then counts as followed by an ordinary launch: a possible boost becomes uncertain, and an ordinary
+  flight stays ordinary.
+- **Bent before flight.** If the readings still fail the arc test a full 90 ms window after the last
+  impulse, an unseen launch bent the arc before flight was confirmed. A double jump about 0.09 s
+  after a dash-jump does this without an impulse, and the energy from the dash takeoff can still say
+  dash-jump (about 380 u/s). The bend counts as an ordinary launch after the cluster. A double jump
+  52-72 ms after the dash that falls between readings can instead bend the arc so it extrapolates just
+  outside the dash's reading interval, so the climb up to the first bent reading also gets the
+  fast-climb test (below).
+- **Fast climb within a cluster.** When a later impulse joins a cluster, the climb from each earlier
+  impulse's pre-impulse reading to the reading just before the new impulse gives that takeoff's
+  launch speed, `v₀ = Δz/Δt + gΔt/2`, over its reading interval. Climbs shorter than 10 ms after the
+  impulse reading are skipped: capture timing made recorded ordinary jumps look as fast as 383 u/s
+  over them, against at most 192 u/s over 10 ms or more. If the whole allowance lies in 315-490 u/s
+  and the mean horizontal speed in 520-880 u/s, and the final arc launches slower than that climb,
+  a later launch slowed it. When the final arc can't be traced to an impulse, its launch speed comes
+  from energy relative to the climb's takeoff height. A double jump 20-35 ms after a dash-jump, for
+  example, leaves an ordinary-looking 264-300 u/s arc. The earlier takeoff then counts as an
+  uncertain launch. A vent only adds energy, so its final arc launches at least as fast as its climb
+  and it stays ordinary, even when the push outlasts the 90 ms window.
+- **Replaced cluster.** If a new impulse cluster replaces one that never reached confirmed flight,
+  the same climb to the reading just before the new cluster is checked. If that speed and the mean
+  horizontal speed are not clearly ordinary, the old cluster counts as an earlier uncertain launch.
+
+[FlightLaunch.BoostAt](../src/StrafeTrainer.Core/Telemetry/FlightLaunch.cs) evaluates each graded
+step at its estimated time, widened by the timing allowance. The boost is **Active** only for a
+dash-jump when every possible elapsed time since takeoff lies within 0-0.25 s, **None** for an
+ordinary launch or once at least 0.30 s have certainly passed, and **Uncertain** otherwise. Each
+airborne estimate carries the launch and the status of its graded step.
+
+Limitations: the thresholds come from Violet sessions only. Heroes with different gravity, such as
+Celeste, may launch outside the bands. The exact duration and acceleration multiplier, slide jumps,
+air dashes and whether a double jump ends the boost are unverified. The first airborne reading
+arrives about 90 ms after takeoff, so only around 0.15 s per dash-jump is graded with the boost.
+Some double jumps leave no trace. One about 0.14 s after a dash-jump sets the 299 u/s the arc
+already has, so the boost stays active. One within about 15 ms of the takeoff (one reading plus a
+10 ms climb) looks like an ordinary jump, so the flight is graded without the boost. So can one 17-37
+ms after a dash-jump that launched slower than any recorded (380-395 u/s against 401-424 u/s). One a
+reading or less before flight is confirmed shows only in later readings, so the first graded step
+keeps the boost; that step precedes the double jump, so the boost still applied to it.
+
 ### Pairing yaw with pre-step movement
 
 For interpolated simulator samples with a known yaw lead, pair yaw with vector velocity **one
@@ -119,6 +194,13 @@ is only about 0.50 degrees. Confirmation removes the extra clearance, never the 
 allowance. A boundary overlap, discontinuity, reversal or other loss of evidence clears the grade.
 Efficiency is `clamp(predicted gain / best modeled gain, 0, 1)` for that frame, **not** measured
 net acceleration or a percentage of the jump. A sweet-spot cue need not mean maximum efficiency.
+
+The [dash-jump boost](#dash-jump-detection) selects the model. **None** uses the profile, **Active**
+uses the profile with cap and acceleration scaled by 1.3, and **Uncertain** uses both. With both,
+the zones, the confirmation clearance and the cap check must agree under each model, and efficiency
+is the lower of the two; otherwise the reason is `DashBoostUncertain` ("Dash boost timing uncertain").
+`StrafeAssessor.ModelFor` gives the overlay the same model for its zone edges: boosted when Active,
+unboosted otherwise. Graded cues during an active boost add "dash boost" to their detail.
 
 On opening a recording, [the review window](../src/StrafeTrainer.Windows/MainWindow.xaml.cs) runs
 one fresh [OverlayPipeline](../src/StrafeTrainer.Core/Overlay/OverlayPipeline.cs) in capture order
