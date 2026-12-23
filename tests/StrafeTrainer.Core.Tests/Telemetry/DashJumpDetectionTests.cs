@@ -1,0 +1,121 @@
+using StrafeTrainer.Core.Physics;
+using StrafeTrainer.Core.Telemetry;
+using static StrafeTrainer.Core.Tests.Telemetry.SyntheticLaunches;
+
+namespace StrafeTrainer.Core.Tests.Telemetry;
+
+public sealed class DashJumpDetectionTests
+{
+    private const double Takeoff = 0.2025;
+    private static readonly Launch DashJump = new(Takeoff, 413, 690);
+
+    [Fact]
+    public void DetectsADashJumpAndEndsItsBoostAfterTheObservedWindow()
+    {
+        var flight = Airborne(Frames(0.8, 635, DashJump));
+        Assert.All(flight, m => Assert.Equal(LaunchKind.DashJump, m.Launch!.Value.Kind));
+        var launch = flight[0].Launch!.Value;
+        Assert.InRange(launch.LaunchSpeed!.Value, 410, 416);
+        Assert.InRange(Takeoff, launch.EarliestTakeoff, launch.LatestTakeoff);
+        Assert.InRange(launch.LatestTakeoff - launch.EarliestTakeoff, 0, 0.02);
+
+        Assert.Equal(new[] { DashBoost.Active, DashBoost.Uncertain, DashBoost.None }, Phases(flight));
+        // Practice estimates grade the step 25 ms before the reading.
+        Assert.All(flight.Where(m => m.DashBoost == DashBoost.Active),
+            m => Assert.True(m.Time - 0.025 - Takeoff <= HeroProfiles.DashJumpBoostSeconds));
+        Assert.All(flight.Where(m => m.Time - 0.025 - Takeoff >= HeroProfiles.DashJumpBoostMaxSeconds + 0.03),
+            m => Assert.Equal(DashBoost.None, m.DashBoost));
+    }
+
+    [Theory]
+    [InlineData(340, 290, 370)]
+    [InlineData(635, 600, 690)]
+    [InlineData(635, 420, 1500)]
+    public void OrdinaryJumpsVentsAndFastLaunchesGetNoBoost(double run, double launchSpeed, double horizontal)
+    {
+        var flight = Airborne(Frames(0.8, run, new Launch(Takeoff, launchSpeed, horizontal)));
+        Assert.NotEmpty(flight);
+        Assert.All(flight, m =>
+        {
+            Assert.Equal(LaunchKind.Ordinary, m.Launch!.Value.Kind);
+            Assert.Equal(DashBoost.None, m.DashBoost);
+        });
+        Assert.InRange(flight[0].Launch!.Value.LaunchSpeed!.Value, launchSpeed - 3, launchSpeed + 3);
+    }
+
+    [Fact]
+    public void ASecondLaunchInsideTheWindowLeavesTheBoostUncertain()
+    {
+        var second = Takeoff + 0.12;
+        var all = Airborne(Frames(0.9, 635, DashJump, new Launch(second, 520, 690)));
+        var dash = all[0].Launch!.Value;
+        Assert.Contains(all, m => m.Time < second && m.DashBoost == DashBoost.Active);
+
+        var after = all.Where(m => m.Time > second).ToArray();
+        Assert.All(after, m => Assert.Equal(LaunchKind.Uncertain, m.Launch!.Value.Kind));
+        Assert.Equal((dash.EarliestTakeoff, dash.LatestTakeoff),
+            (after[0].Launch!.Value.EarliestTakeoff, after[0].Launch!.Value.LatestTakeoff));
+        Assert.Equal(new[] { DashBoost.Uncertain, DashBoost.None }, Phases(after));
+    }
+
+    [Fact]
+    public void ACaptureGapKeepsTheFlightOnlyWhileItsArcStillFits()
+    {
+        static bool Kept(SessionFrame f) => f.Time is < 0.31 or > 0.37;
+
+        var intact = Airborne(Frames(0.9, 635, DashJump).Where(Kept));
+        var dash = intact[0].Launch!.Value;
+        Assert.Contains(intact, m => m.Time < 0.31);
+        Assert.All(intact, m => Assert.Equal(dash, m.Launch));
+        Assert.Contains(intact, m => m.Time > 0.37 && m.DashBoost == DashBoost.Active);
+
+        // A launch hidden by the gap, here a vent, means the takeoff that set the current arc was not seen.
+        var hidden = Airborne(Frames(0.9, 635, DashJump, new Launch(0.34, 520, 690)).Where(Kept));
+        var after = hidden.Where(m => m.Time > 0.37).ToArray();
+        Assert.All(after, m => Assert.Equal(LaunchKind.Uncertain, m.Launch!.Value.Kind));
+        Assert.DoesNotContain(after, m => m.DashBoost == DashBoost.Active);
+        Assert.Equal(DashBoost.None, after[^1].DashBoost);
+    }
+
+    [Theory]
+    [InlineData(0.03, LaunchKind.Uncertain)]
+    [InlineData(0.4, LaunchKind.Ordinary)]
+    public void AnUnseenTakeoffIsUncertainOnlyWhileADashJumpCouldStillBeBoosted(double joined, LaunchKind kind)
+    {
+        var flight = Airborne(Frames(1.0, 635, DashJump).Where(f => f.Time >= Takeoff + joined));
+        Assert.All(flight, m => Assert.Equal(kind, m.Launch!.Value.Kind));
+        Assert.Null(flight[0].Launch!.Value.LaunchSpeed);
+        Assert.DoesNotContain(flight, m => m.DashBoost == DashBoost.Active);
+        Assert.Equal(DashBoost.None, flight[^1].DashBoost);
+    }
+
+    [Theory]
+    [InlineData(LaunchKind.DashJump, 1.200, 0.005, DashBoost.Active)]
+    [InlineData(LaunchKind.DashJump, 1.250, 0.005, DashBoost.Uncertain)]
+    [InlineData(LaunchKind.DashJump, 1.310, 0.005, DashBoost.Uncertain)]
+    [InlineData(LaunchKind.DashJump, 1.316, 0.005, DashBoost.None)]
+    [InlineData(LaunchKind.DashJump, 1.005, 0, DashBoost.Uncertain)]
+    [InlineData(LaunchKind.Uncertain, 1.200, 0.005, DashBoost.Uncertain)]
+    [InlineData(LaunchKind.Ordinary, 1.200, 0.005, DashBoost.None)]
+    public void BoostNeedsTheWholeTakeoffIntervalInsideOrPastTheWindow(LaunchKind kind, double time, double error,
+        DashBoost expected) =>
+        Assert.Equal(expected, new FlightLaunch(kind, 1.0, 1.01, 413, 690).BoostAt(time, error));
+
+    private static MotionEstimate[] Airborne(IEnumerable<SessionFrame> frames)
+    {
+        var estimator = new MotionEstimator(HeroProfiles.Violet);
+        return frames.Select(estimator.Update).Where(m => m.Launch is not null).ToArray();
+    }
+
+    /// <summary>Boost states in order with consecutive repeats removed.</summary>
+    private static DashBoost[] Phases(IEnumerable<MotionEstimate> estimates) =>
+        estimates.Select(m => m.DashBoost).Aggregate(new List<DashBoost>(), (list, boost) =>
+        {
+            if (list.Count == 0 || list[^1] != boost)
+            {
+                list.Add(boost);
+            }
+
+            return list;
+        }).ToArray();
+}

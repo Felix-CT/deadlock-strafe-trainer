@@ -1,0 +1,280 @@
+using StrafeTrainer.Core.Physics;
+
+namespace StrafeTrainer.Core.Telemetry;
+
+/// <summary>
+/// Recognizes dash-jump takeoffs from the readings around a flight's start and tracks which takeoff's
+/// temporary boost may still apply. Uses only current and past readings.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Ground detection is unreliable during a dash (the 635 u/s run rarely stays level long enough), so the
+/// detector keys off impulse clusters rather than a grounded state. Each impulse reading remembers the
+/// reading before it. When flight is confirmed, the gravity arc is extrapolated back to each impulse of the
+/// latest cluster, oldest first. The first impulse the arc reaches within its reading interval marks the
+/// takeoff, and energy conservation from the reading before it gives the vertical launch speed:
+/// v0² = vz² + 2g(z − z_before).
+/// </para>
+/// <para>
+/// Violet trials put dash-jumps at v0 401-422 u/s and 688-701 u/s horizontal, ordinary and double jumps at
+/// 264-299 u/s and vents mostly above 500 u/s. A launch is a dash-jump only when its whole v0 allowance
+/// and its horizontal speed fall in the dash bands, ordinary only when either is clearly outside them,
+/// and uncertain in between.
+/// </para>
+/// <para>
+/// A flight whose start was not seen (after a capture gap or mid-air start) keeps the previous flight
+/// when that flight's arc still predicts the readings. Otherwise it is uncertain if a dash-jump could
+/// have produced the arc within the boost window, and ordinary if not. A second launch inside a possible
+/// boost window, such as a double jump, makes the boost uncertain because whether it ends the boost is unknown.
+/// </para>
+/// </remarks>
+/// <param name="gravity">Effective gravity in units per second squared.</param>
+internal sealed class DashJumpDetector(double gravity)
+{
+    /// <summary>Lowest vertical launch speed, in u/s, accepted as a dash-jump.</summary>
+    internal const double MinDashLaunchSpeed = 370;
+
+    /// <summary>Highest vertical launch speed, in u/s, accepted as a dash-jump.</summary>
+    internal const double MaxDashLaunchSpeed = 460;
+
+    /// <summary>A launch whose v0 allowance lies entirely below this is ordinary.</summary>
+    internal const double OrdinaryBelowLaunchSpeed = 340;
+
+    /// <summary>A launch whose v0 allowance lies entirely above this is ordinary, such as a vent.</summary>
+    internal const double OrdinaryAboveLaunchSpeed = 490;
+
+    /// <summary>Lowest horizontal speed, in u/s, accepted as a dash-jump.</summary>
+    internal const double MinDashHorizontalSpeed = 600;
+
+    /// <summary>Highest horizontal speed, in u/s, accepted as a dash-jump.</summary>
+    internal const double MaxDashHorizontalSpeed = 800;
+
+    /// <summary>Lowest horizontal speed, in u/s, at which a dash-jump can't be ruled out.</summary>
+    internal const double MinPossibleHorizontalSpeed = 520;
+
+    /// <summary>Highest horizontal speed, in u/s, at which a dash-jump can't be ruled out.</summary>
+    internal const double MaxPossibleHorizontalSpeed = 880;
+
+    /// <summary>Allowance on the energy-based launch speed, in u/s, for reading and phase errors.</summary>
+    internal const double LaunchSpeedError = 10;
+
+    /// <summary>Impulses closer than this, in seconds, belong to one takeoff.</summary>
+    internal const double ClusterSeconds = 0.050;
+
+    /// <summary>A cluster not followed by confirmed flight within this many seconds is dropped.</summary>
+    internal const double PendingSeconds = 1.0;
+
+    /// <summary>Allowed slack, in seconds, between the extrapolated takeoff and an impulse's reading interval.</summary>
+    internal const double TakeoffSlackSeconds = 0.015;
+
+    /// <summary>Padding, in seconds, added to both ends of a detected takeoff interval.</summary>
+    internal const double TakeoffPaddingSeconds = 0.005;
+
+    /// <summary>Height tolerance, in units, for an earlier arc to still predict the readings.</summary>
+    internal const double ArcHeightTolerance = 3;
+
+    /// <summary>Vertical speed tolerance, in u/s, for an earlier arc to still predict the readings.</summary>
+    internal const double ArcSpeedTolerance = 30;
+
+    /// <summary>Longest extrapolation, in seconds, of an earlier arc across interrupted readings.</summary>
+    internal const double ArcSeconds = 1.0;
+
+    // Matches the classifier's latest velocity window, so the arc point is available whenever flight is.
+    private const double SampleAge = 0.015;
+    private const double SampleSpan = 0.030;
+    private const int MaxCandidates = 32;
+
+    private readonly List<Candidate> _candidates = [];
+    private double _lastImpulse;
+    private FlightLaunch? _flight;
+    private Arc? _arc;
+    private bool _continuous;
+
+    /// <summary>The current flight's launch, or null before flight is confirmed and after landing.</summary>
+    internal FlightLaunch? Flight => _flight;
+
+    /// <summary>Forgets everything, for example when a capture ends.</summary>
+    internal void Reset()
+    {
+        _candidates.Clear();
+        _flight = null;
+        _arc = null;
+        _continuous = false;
+    }
+
+    /// <summary>
+    /// Marks the readings as discontinuous. The current flight and any pending impulses are kept, but the
+    /// flight must be confirmed against its arc when flight resumes.
+    /// </summary>
+    internal void Interrupt() => _continuous = false;
+
+    /// <summary>Processes one distinct reading after the state classifier has seen it.</summary>
+    /// <param name="previous">The reading before <paramref name="history"/>'s latest, if it was continuous.</param>
+    /// <param name="state">The classifier's state for the latest reading.</param>
+    /// <param name="history">The history, already updated by the classifier.</param>
+    internal void Observe(MovementSample? previous, MovementState state, MotionHistory history)
+    {
+        switch (state)
+        {
+            case MovementState.Impulse when previous is not null:
+                AddImpulse(previous, history[0].Timestamp);
+                break;
+            case MovementState.GroundedOrSliding:
+                Reset();
+                break;
+            case MovementState.Airborne:
+                OnAirborne(history);
+                break;
+            default:
+                _continuous = false;
+                break;
+        }
+    }
+
+    private void AddImpulse(MovementSample previous, double time)
+    {
+        _continuous = false;
+        if (_candidates.Count != 0 && !(time - _lastImpulse <= ClusterSeconds))
+        {
+            _candidates.Clear();
+        }
+
+        if (_candidates.Count == MaxCandidates)
+        {
+            _candidates.RemoveAt(0);
+        }
+
+        _candidates.Add(new Candidate(previous.Timestamp, previous.Position.Z, time));
+        _lastImpulse = time;
+    }
+
+    private void OnAirborne(MotionHistory history)
+    {
+        if (history.VelocityAt(SampleAge, SampleSpan) is not { } velocity)
+        {
+            _continuous = false;
+            return;
+        }
+
+        var arc = new Arc(history[0].Timestamp - SampleAge, history.At(SampleAge).Position.Z, velocity.Z);
+        var horizontal = velocity.Horizontal.Length;
+        if (_candidates.Count != 0 && arc.Time - _lastImpulse > PendingSeconds)
+        {
+            _candidates.Clear();
+        }
+
+        if (_flight is null || (!_continuous && !(_arc is { } last && Predicts(last, arc))))
+        {
+            var launch = (_candidates.Count != 0 ? FromCluster(arc, horizontal) : null) ?? Unseen(arc, horizontal);
+            _flight = Inherit(_flight, launch, arc.Time);
+        }
+
+        _candidates.Clear();
+        _arc = arc;
+        _continuous = true;
+    }
+
+    /// <summary>Finds the oldest impulse of the cluster whose reading interval the arc's takeoff falls in.</summary>
+    private FlightLaunch? FromCluster(Arc arc, double horizontal)
+    {
+        foreach (var candidate in _candidates)
+        {
+            var energy = arc.Vz * arc.Vz + 2 * gravity * (arc.Z - candidate.BeforeZ);
+            if (energy < 0)
+            {
+                continue;
+            }
+
+            var launchSpeed = Math.Sqrt(energy);
+            var takeoff = arc.Time - (launchSpeed - arc.Vz) / gravity;
+            if (takeoff < candidate.Before - TakeoffSlackSeconds || takeoff > candidate.Impulse + TakeoffSlackSeconds)
+            {
+                continue;
+            }
+
+            return new FlightLaunch(Classify(launchSpeed, horizontal),
+                Math.Min(candidate.Before, takeoff) - TakeoffPaddingSeconds,
+                Math.Max(candidate.Impulse, takeoff) + TakeoffPaddingSeconds, launchSpeed, horizontal);
+        }
+
+        return null;
+    }
+
+    private static LaunchKind Classify(double launchSpeed, double horizontal)
+    {
+        var low = launchSpeed - LaunchSpeedError;
+        var high = launchSpeed + LaunchSpeedError;
+        if (high < OrdinaryBelowLaunchSpeed || low > OrdinaryAboveLaunchSpeed
+            || horizontal is < MinPossibleHorizontalSpeed or > MaxPossibleHorizontalSpeed)
+        {
+            return LaunchKind.Ordinary;
+        }
+
+        return low >= MinDashLaunchSpeed && high <= MaxDashLaunchSpeed
+            && horizontal is >= MinDashHorizontalSpeed and <= MaxDashHorizontalSpeed
+            ? LaunchKind.DashJump : LaunchKind.Uncertain;
+    }
+
+    /// <summary>
+    /// A flight whose takeoff was not seen. A dash-jump launched at v0 would now be (v0 − vz)/g seconds old,
+    /// so the boost is possible only for a matching horizontal speed and a fast enough climb.
+    /// </summary>
+    private FlightLaunch Unseen(Arc arc, double horizontal)
+    {
+        var newest = Math.Max(0, MinDashLaunchSpeed - arc.Vz) / gravity;
+        if (horizontal is < MinPossibleHorizontalSpeed or > MaxPossibleHorizontalSpeed
+            || arc.Vz > MaxDashLaunchSpeed || newest >= HeroProfiles.DashJumpBoostMaxSeconds)
+        {
+            return new FlightLaunch(LaunchKind.Ordinary, double.NaN, double.NaN, null, horizontal);
+        }
+
+        return new FlightLaunch(LaunchKind.Uncertain, arc.Time - (MaxDashLaunchSpeed - arc.Vz) / gravity,
+            arc.Time - newest, null, horizontal);
+    }
+
+    /// <summary>
+    /// A new launch that isn't itself a dash-jump leaves an earlier boost uncertain while that boost could
+    /// still apply after the new takeoff.
+    /// </summary>
+    private static FlightLaunch Inherit(FlightLaunch? earlier, FlightLaunch launch, double now)
+    {
+        if (launch.Kind == LaunchKind.DashJump || earlier is not { Kind: not LaunchKind.Ordinary } old)
+        {
+            return launch;
+        }
+
+        var start = double.IsNaN(launch.EarliestTakeoff) ? now : launch.EarliestTakeoff;
+        if (!(start - old.LatestTakeoff < HeroProfiles.DashJumpBoostMaxSeconds))
+        {
+            return launch;
+        }
+
+        return launch.Kind == LaunchKind.Uncertain
+            ? launch with
+            {
+                EarliestTakeoff = Math.Min(old.EarliestTakeoff, launch.EarliestTakeoff),
+                LatestTakeoff = Math.Max(old.LatestTakeoff, launch.LatestTakeoff),
+            }
+            : launch with
+            {
+                Kind = LaunchKind.Uncertain,
+                EarliestTakeoff = old.EarliestTakeoff,
+                LatestTakeoff = old.LatestTakeoff,
+            };
+    }
+
+    /// <summary>Whether an earlier point's gravity arc still predicts a later point.</summary>
+    private bool Predicts(Arc earlier, Arc later)
+    {
+        var dt = later.Time - earlier.Time;
+        return dt is >= 0 and <= ArcSeconds
+            && Math.Abs(earlier.Z + earlier.Vz * dt - gravity / 2 * dt * dt - later.Z) <= ArcHeightTolerance
+            && Math.Abs(earlier.Vz - gravity * dt - later.Vz) <= ArcSpeedTolerance;
+    }
+
+    /// <summary>An impulse reading and the reading before it, which bracket a possible takeoff.</summary>
+    private readonly record struct Candidate(double Before, double BeforeZ, double Impulse);
+
+    /// <summary>A point on the current flight's arc: time, height and vertical speed.</summary>
+    private readonly record struct Arc(double Time, double Z, double Vz);
+}
