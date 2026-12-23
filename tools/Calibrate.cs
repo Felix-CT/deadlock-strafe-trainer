@@ -7,9 +7,9 @@ using StrafeTrainer.Core.Physics;
 using StrafeTrainer.Core.Telemetry;
 
 var mode = args.ElementAtOrDefault(1);
-if (args.Length is < 1 or > 2 || mode is not (null or "--single-jumps" or "--speed-sweep"))
+if (args.Length is < 1 or > 2 || mode is not (null or "--single-jumps" or "--speed-sweep" or "--dash-jumps"))
 {
-    Console.Error.WriteLine(@"Usage: dotnet run --file .\tools\Calibrate.cs -- <recording.session.jsonl> [--single-jumps | --speed-sweep]");
+    Console.Error.WriteLine(@"Usage: dotnet run --file .\tools\Calibrate.cs -- <recording.session.jsonl> [--single-jumps | --speed-sweep | --dash-jumps]");
     return 1;
 }
 
@@ -17,6 +17,12 @@ var frames = SessionRecorder.Replay(args[0]).ToArray();
 var duration = frames[^1].Time - frames[0].Time;
 var midpoint = frames[0].Time + duration / 2;
 Console.WriteLine($"{frames.Length} readings in {duration:F2} s; {frames[^1].Sequence - frames.Length} missing capture indices.");
+if (mode == "--dash-jumps")
+{
+    ReportDashJumps(frames);
+    return 0;
+}
+
 var observations = StrafeObservation.Measure(frames).ToArray();
 if (mode == "--speed-sweep")
 {
@@ -87,6 +93,93 @@ static void ReportSpeedSweep(StrafeObservation[] rows)
 
 static double ProjectionRate(StrafeObservation x) =>
     Angles.ToRadians(x.YawRate) * Math.Sqrt(Math.Max(0, x.Speed * x.Speed - x.Projection * x.Projection));
+
+// Replays the readings through the live estimator, so each row is a launch exactly as the trainer
+// classified it. For fixed-view trials (one side key, yaw within 0.25 degrees from the first airborne
+// reading with it until landing) the estimated velocity toward the held side rises to the cap that
+// applies and then only decays slowly, so its peak measures the cap during the rise. Comparing it with
+// the unboosted cap at the horizontal speed of that same reading avoids the later drag-lowered speed.
+static void ReportDashJumps(SessionFrame[] frames)
+{
+    const double settledAfter = 0.30, settledUntil = 0.60;
+    var profile = HeroProfiles.Default;
+    var boosted = profile.WithAirMovementBoost(HeroProfiles.DashJumpAirControlBoost);
+    var estimator = new MotionEstimator(profile);
+    var flights = new List<(FlightLaunch Launch, List<(SessionFrame Frame, MotionEstimate Motion)> Readings)>();
+    foreach (var frame in frames)
+    {
+        var motion = estimator.Update(frame);
+        if (motion is not { State: MovementState.Airborne, Launch: { } launch })
+        {
+            continue;
+        }
+
+        if (flights.Count == 0 || flights[^1].Launch != launch || flights[^1].Readings[^1].Frame.Time < motion.Time - 0.5)
+        {
+            flights.Add((launch, []));
+        }
+
+        flights[^1].Readings.Add((frame, motion));
+    }
+
+    Console.WriteLine($"{flights.Count} airborne launch classifications. Times are from the first reading; side speeds are "
+        + "estimated u/s toward the held key. Exploratory: peaks include estimate noise.");
+    var ratios = new List<(LaunchKind Kind, double Ratio)>();
+    foreach (var (launch, readings) in flights)
+    {
+        var takeoff = (launch.EarliestTakeoff + launch.LatestTakeoff) / 2;
+        var row = $"  {readings[0].Motion.Time - frames[0].Time,7:F2} s {launch.Kind,-9} "
+            + (double.IsNaN(takeoff) ? "takeoff unseen    " : $"takeoff {takeoff - frames[0].Time,7:F3} ±{(launch.LatestTakeoff - launch.EarliestTakeoff) * 500:F0} ms")
+            + $"  v0 {launch.LaunchSpeed?.ToString("F1") ?? "-",5}  XY {launch.HorizontalSpeed,5:F1}"
+            + $"  boost Active/Uncertain {readings.Count(r => r.Motion.DashBoost == DashBoost.Active)}/"
+            + $"{readings.Count(r => r.Motion.DashBoost == DashBoost.Uncertain)}";
+        var first = readings.FindIndex(r => r.Frame.Keys is MovementKeys.Left or MovementKeys.Right);
+        if (double.IsNaN(takeoff) || first < 0)
+        {
+            Console.WriteLine(row);
+            continue;
+        }
+
+        var (press, _) = readings[first];
+        var forward = Vector2D.FromYaw(press.Yaw);
+        var run = readings.Skip(first)
+            .TakeWhile(r => r.Frame.Keys == press.Keys && Math.Abs(Angles.Difference(press.Yaw, r.Frame.Yaw)) <= 0.25)
+            .Where(r => r.Motion.PreStepVelocity.HasValue)
+            .Select(r => (After: r.Motion.Time - takeoff, Velocity: r.Motion.PreStepVelocity!.Value))
+            .Select(r => (r.After, r.Velocity, Side: (press.Keys == MovementKeys.Left ? 1 : -1) * forward.Cross(r.Velocity)))
+            .ToArray();
+        row += $"\n            {press.Keys} by {1000 * (press.Time - takeoff):F0} ms";
+        if (run.Length < 5 || run[^1].After < settledUntil)
+        {
+            Console.WriteLine(row + $", fixed view only until {1000 * (run.Length > 0 ? run[^1].After : 0):F0} ms: no plateau");
+            continue;
+        }
+
+        var peak = run.MaxBy(r => r.Side);
+        var cap = profile.CapAt(peak.Velocity.Length);
+        var settled = Median(run.Where(r => r.After is >= settledAfter and <= settledUntil).Select(r => r.Side));
+        Console.WriteLine(row + $": peak side {peak.Side:F1} at {1000 * peak.After:F0} ms, XY {peak.Velocity.Length:F1};"
+            + $" cap {cap:F1} unboosted, {boosted.CapAt(peak.Velocity.Length):F1} boosted; ratio {peak.Side / cap:F3};"
+            + $" {settled:F1} at {settledAfter:F2}-{settledUntil:F2} s");
+        if (press.Time - takeoff <= 0.15)
+        {
+            ratios.Add((launch.Kind, peak.Side / cap));
+        }
+    }
+
+    Console.WriteLine($"Peak side speed / unboosted cap, side key by 150 ms after takeoff (the boosted model predicts {HeroProfiles.DashJumpAirControlBoost:F2}):");
+    foreach (var kind in Enum.GetValues<LaunchKind>())
+    {
+        var values = ratios.Where(r => r.Kind == kind).Select(r => r.Ratio).ToArray();
+        Console.WriteLine($"  {kind}: " + (values.Length == 0 ? "no trials" : $"median {Median(values):F3} over {values.Length} trials"));
+    }
+}
+
+static double Median(IEnumerable<double> values)
+{
+    var sorted = values.Order().ToArray();
+    return (sorted[(sorted.Length - 1) / 2] + sorted[sorted.Length / 2]) / 2;
+}
 
 static void Report(string name, StrafeObservation[] rows)
 {
