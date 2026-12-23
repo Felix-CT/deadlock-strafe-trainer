@@ -76,18 +76,33 @@ public sealed class DashJumpDetectionTests
     }
 
     [Theory]
-    [InlineData(0.01, 690)]
-    [InlineData(0.02, 690)]
-    [InlineData(0.04, 690)]
-    [InlineData(0.07, 690)]
+    [InlineData(413, 0.01, 299, 690)]
+    [InlineData(413, 0.02, 299, 690)]
+    [InlineData(413, 0.04, 299, 690)]
+    [InlineData(413, 0.07, 299, 690)]
+    // Slower double jumps soon after takeoff: the energy from the dash takeoff alone looks ordinary.
+    [InlineData(413, 0.02, 280, 690)]
+    [InlineData(413, 0.02, 264, 690)]
+    [InlineData(413, 0.035, 264, 690)]
     // Turning the horizontal speed makes this one an impulse in a cluster of its own.
-    [InlineData(0.08, 600)]
-    public void ADoubleJumpBeforeFlightIsConfirmedLeavesTheBoostUncertain(double delay, double horizontal)
+    [InlineData(413, 0.08, 299, 600)]
+    // Bends that raise no impulse; the arc after them still extrapolates to a dash-jump.
+    [InlineData(413, 0.088, 303, 690)]
+    [InlineData(413, 0.092, 299, 740)]
+    [InlineData(420, 0.09, 299, 690)]
+    [InlineData(424, 0.09, 299, 690)]
+    public void ADoubleJumpBeforeFlightIsConfirmedLeavesTheBoostUncertain(double dash, double delay, double doubleJump,
+        double horizontal)
     {
-        var flight = Airborne(Frames(0.9, 635, DashJump, new Launch(Takeoff + delay, 299, horizontal)));
-        Assert.NotEmpty(flight);
-        Assert.All(flight, m => Assert.Equal(LaunchKind.Uncertain, m.Launch!.Value.Kind));
-        Assert.Equal(new[] { DashBoost.Uncertain, DashBoost.None }, Phases(flight));
+        var flight = Airborne(Frames(0.9, 635, DashJump with { VerticalSpeed = dash },
+            new Launch(Takeoff + delay, doubleJump, horizontal)));
+
+        // Flight is confirmed about 0.1 s after takeoff, so the latest double jumps here come only a reading
+        // before it; steps graded before the double jump still had the boost.
+        var after = flight.Where(m => GradedStep(m) >= Takeoff + delay).ToArray();
+        Assert.NotEmpty(after);
+        Assert.All(after, m => Assert.Equal(LaunchKind.Uncertain, m.Launch!.Value.Kind));
+        Assert.Equal(new[] { DashBoost.Uncertain, DashBoost.None }, Phases(after));
     }
 
     [Fact]

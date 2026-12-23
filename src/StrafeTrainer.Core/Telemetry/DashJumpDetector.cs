@@ -30,13 +30,21 @@ namespace StrafeTrainer.Core.Telemetry;
 /// boost window, such as a double jump, makes the boost uncertain because whether it ends the boost is unknown.
 /// </para>
 /// <para>
-/// Two cases keep that rule honest. When the classifier loses a flight's arc without a capture gap,
+/// Three cases keep that rule honest. When the classifier loses a flight's arc without a capture gap,
 /// something bent it, so a possible boost becomes uncertain even if the old arc still predicts the readings
-/// when flight resumes. When a
-/// new impulse cluster replaces one that never reached confirmed flight, the climb from the old cluster to
-/// the reading before the new one gives that takeoff's launch speed; a possible dash-jump there counts as
-/// an earlier launch. A double jump that leaves the vertical speed within the classifier's noise, near
-/// 0.14 s after a dash-jump, leaves no trace in the readings and can't be detected.
+/// when flight resumes. The same holds before flight is confirmed: readings that fail the arc test a full
+/// classifier window after the last impulse were bent by an unseen launch, such as a double jump 0.09 s
+/// after a dash-jump that the energy from the dash takeoff would otherwise still call a dash-jump. Within
+/// a cluster, the climb from one impulse to the reading before the next gives that takeoff's launch speed;
+/// a dash-like climb that the final arc can't match was slowed by a later launch, such as a double jump
+/// 20 ms after a dash-jump that leaves an ordinary-looking arc. When a new impulse cluster replaces one
+/// that never reached confirmed flight, the same climb test on the old cluster flags an earlier launch.
+/// </para>
+/// <para>
+/// Some double jumps leave no trace. One within about 15 ms of a dash takeoff (one reading plus 10 ms of
+/// climb) can't be told from an ordinary jump, because capture timing makes shorter climbs too noisy, so
+/// the flight is graded as ordinary. One that leaves the vertical speed within the classifier's noise,
+/// near 0.14 s after a dash-jump, bends nothing the classifier can see.
 /// </para>
 /// </remarks>
 /// <param name="gravity">Effective gravity in units per second squared.</param>
@@ -75,6 +83,11 @@ internal sealed class DashJumpDetector(double gravity)
     /// <summary>A cluster not followed by confirmed flight within this many seconds is dropped.</summary>
     internal const double PendingSeconds = 1.0;
 
+    /// <summary>
+    /// Shortest climb, in seconds after an impulse reading, that can show a launch faster than an ordinary jump.
+    /// </summary>
+    internal const double MinClimbSeconds = 0.010;
+
     /// <summary>Allowed slack, in seconds, between the extrapolated takeoff and an impulse's reading interval.</summary>
     internal const double TakeoffSlackSeconds = 0.015;
 
@@ -102,6 +115,10 @@ internal sealed class DashJumpDetector(double gravity)
     private bool _continuous;
     // The classifier lost the current flight's arc between continuous readings.
     private bool _arcBroken;
+    // The pending cluster's readings failed the arc test after a full classifier window.
+    private bool _clusterBent;
+    // A takeoff in the pending cluster that climbed faster than an ordinary jump before a later impulse.
+    private FastClimb? _fastClimb;
     // A replaced cluster that could have been a dash-jump takeoff.
     private FlightLaunch? _unresolved;
 
@@ -116,6 +133,8 @@ internal sealed class DashJumpDetector(double gravity)
         _arc = null;
         _continuous = false;
         _arcBroken = false;
+        _clusterBent = false;
+        _fastClimb = null;
         _unresolved = null;
     }
 
@@ -134,6 +153,13 @@ internal sealed class DashJumpDetector(double gravity)
         if (_continuous && _flight is not null && state is not (MovementState.Airborne or MovementState.GroundedOrSliding))
         {
             _arcBroken = true;
+        }
+
+        // A full window after the last impulse is enough to confirm a clean arc, so a rejection means a bend.
+        if (_candidates.Count != 0 && state == MovementState.NoData
+            && history.Duration >= MovementStateClassifier.WindowSeconds)
+        {
+            _clusterBent = true;
         }
 
         switch (state)
@@ -156,10 +182,20 @@ internal sealed class DashJumpDetector(double gravity)
     private void AddImpulse(MovementSample previous, double time)
     {
         _continuous = false;
-        if (_candidates.Count != 0 && !(time - _lastImpulse <= ClusterSeconds))
+        if (_candidates.Count != 0 && time - _lastImpulse <= ClusterSeconds)
         {
-            _unresolved = PossibleDash(previous) ?? _unresolved;
-            _candidates.Clear();
+            _fastClimb ??= FastClimbTo(previous);
+        }
+        else
+        {
+            if (_candidates.Count != 0)
+            {
+                _unresolved = PossibleDash(previous) ?? _unresolved;
+                _candidates.Clear();
+            }
+
+            _clusterBent = false;
+            _fastClimb = null;
         }
 
         if (_candidates.Count == MaxCandidates)
@@ -173,35 +209,70 @@ internal sealed class DashJumpDetector(double gravity)
 
     /// <summary>
     /// Whether the cluster being replaced could have been a dash-jump takeoff, judged by the climb to
-    /// <paramref name="end"/>, the last reading before the new cluster. A takeoff from the ground at time
-    /// t_L reaches height Δz after Δt = t_end − t_L only if v0 = Δz/Δt + gΔt/2.
+    /// <paramref name="end"/>, the last reading before the new cluster.
     /// </summary>
     private FlightLaunch? PossibleDash(MovementSample end)
     {
         foreach (var candidate in _candidates)
         {
-            var span = end.Timestamp - candidate.Before;
-            var latest = end.Timestamp - candidate.Impulse;
-            if (!(latest > 0))
+            if (!(end.Timestamp - candidate.Impulse > 0))
             {
                 continue;
             }
 
-            var rise = end.Position.Z - candidate.BeforePosition.Z;
-            var horizontal = (end.Position - candidate.BeforePosition).Horizontal.Length / span;
-            var fromBefore = rise / span + gravity * span / 2;
-            var fromImpulse = rise / latest + gravity * latest / 2;
-            var low = Math.Min(fromBefore, fromImpulse) - LaunchSpeedError;
-            var high = Math.Max(fromBefore, fromImpulse) + LaunchSpeedError;
+            var (low, high, horizontal) = ClimbSpeeds(candidate, end);
             if (high >= OrdinaryBelowLaunchSpeed && low <= OrdinaryAboveLaunchSpeed
                 && horizontal is >= MinPossibleHorizontalSpeed and <= MaxPossibleHorizontalSpeed)
             {
-                return new FlightLaunch(LaunchKind.Uncertain, candidate.Before - TakeoffPaddingSeconds,
-                    candidate.Impulse + TakeoffPaddingSeconds, null, horizontal);
+                return Takeoff(candidate, horizontal);
             }
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The oldest impulse of the current cluster whose climb to <paramref name="end"/>, the reading before a
+    /// later impulse of the same cluster, was certainly faster than an ordinary jump yet slow enough for a
+    /// dash-jump. Climbs shorter than <see cref="MinClimbSeconds"/> after the impulse are skipped: over them,
+    /// capture timing made recorded ordinary jumps look as fast as 383 u/s, against at most 192 u/s over
+    /// longer ones.
+    /// </summary>
+    private FastClimb? FastClimbTo(MovementSample end)
+    {
+        foreach (var candidate in _candidates)
+        {
+            if (!(end.Timestamp - candidate.Impulse >= MinClimbSeconds))
+            {
+                continue;
+            }
+
+            var (low, _, horizontal) = ClimbSpeeds(candidate, end);
+            if (low is >= OrdinaryBelowLaunchSpeed and <= OrdinaryAboveLaunchSpeed
+                && horizontal is >= MinPossibleHorizontalSpeed and <= MaxPossibleHorizontalSpeed)
+            {
+                return new FastClimb(Takeoff(candidate, horizontal), low);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Vertical launch speeds, widened by <see cref="LaunchSpeedError"/>, that carry a takeoff inside the
+    /// candidate's reading interval up to <paramref name="end"/>, and the mean horizontal speed in between.
+    /// A takeoff from height z₀ at time t_L reaches Δz = z_end − z₀ after Δt = t_end − t_L only if
+    /// v0 = Δz/Δt + gΔt/2. The caller ensures <paramref name="end"/> follows the impulse reading.
+    /// </summary>
+    private (double Low, double High, double Horizontal) ClimbSpeeds(Candidate candidate, MovementSample end)
+    {
+        var span = end.Timestamp - candidate.Before;
+        var latest = end.Timestamp - candidate.Impulse;
+        var rise = end.Position.Z - candidate.BeforePosition.Z;
+        var fromBefore = rise / span + gravity * span / 2;
+        var fromImpulse = rise / latest + gravity * latest / 2;
+        return (Math.Min(fromBefore, fromImpulse) - LaunchSpeedError, Math.Max(fromBefore, fromImpulse) + LaunchSpeedError,
+            (end.Position - candidate.BeforePosition).Horizontal.Length / span);
     }
 
     private void OnAirborne(MotionHistory history)
@@ -221,26 +292,55 @@ internal sealed class DashJumpDetector(double gravity)
 
         if (_flight is null || (!_continuous && !(_arc is { } last && Predicts(last, arc))))
         {
-            var launch = (_candidates.Count != 0 ? FromCluster(arc, horizontal) : null) ?? Unseen(arc, horizontal);
+            var launch = _candidates.Count != 0 ? FromPendingCluster(arc, horizontal) : Unseen(arc, horizontal);
             _flight = Inherit(_flight, Inherit(_unresolved, launch, arc.Time), arc.Time);
         }
-        else if (_arcBroken && _flight is { Kind: not LaunchKind.Ordinary } old && _arc is { } before)
+        else if (_arcBroken && _flight is { } old && _arc is { } before)
         {
             // The old arc still fits, but something bent it in between, such as a double jump whose 299 u/s
-            // nearly matched the arc's own vertical speed. Treat that as an ordinary launch since the last fit.
-            var bend = new FlightLaunch(LaunchKind.Ordinary, before.Time, arc.Time, null, horizontal);
-            if (Inherit(old, bend, arc.Time) is { Kind: LaunchKind.Uncertain } merged)
-            {
-                _flight = merged;
-            }
+            // nearly matched the arc's own vertical speed.
+            _flight = Bend(old, before.Time, arc.Time, horizontal);
         }
 
         _candidates.Clear();
+        _clusterBent = false;
+        _fastClimb = null;
         _unresolved = null;
         _arcBroken = false;
         _arc = arc;
         _continuous = true;
     }
+
+    /// <summary>
+    /// The launch of a flight confirmed after the pending cluster, checked against what happened inside it.
+    /// A climb faster than the final arc's launch speed means a later impulse in the cluster slowed it, such
+    /// as a double jump soon after a dash-jump. A bent arc after the cluster means a launch without an impulse.
+    /// Either one counts as an ordinary launch after a possible dash-jump.
+    /// </summary>
+    private FlightLaunch FromPendingCluster(Arc arc, double horizontal)
+    {
+        var launch = FromCluster(arc, horizontal) ?? Unseen(arc, horizontal);
+        if (_fastClimb is { } climb
+            && (launch.LaunchSpeed is not { } speed || speed + LaunchSpeedError < climb.MinLaunchSpeed))
+        {
+            launch = Inherit(climb.Takeoff, launch, arc.Time);
+        }
+
+        return _clusterBent ? Bend(launch, _lastImpulse, arc.Time, horizontal) : launch;
+    }
+
+    /// <summary>
+    /// A launch whose arc something bent between <paramref name="from"/> and <paramref name="now"/> without a
+    /// visible impulse. The bend counts as an ordinary launch, so a boost that could still apply becomes uncertain.
+    /// </summary>
+    private static FlightLaunch Bend(FlightLaunch launch, double from, double now, double horizontal) =>
+        Inherit(launch, new FlightLaunch(LaunchKind.Ordinary, from, now, null, horizontal), now)
+            is { Kind: LaunchKind.Uncertain } merged ? merged : launch;
+
+    /// <summary>An uncertain launch over a candidate's padded reading interval.</summary>
+    private static FlightLaunch Takeoff(Candidate candidate, double horizontal) =>
+        new(LaunchKind.Uncertain, candidate.Before - TakeoffPaddingSeconds, candidate.Impulse + TakeoffPaddingSeconds,
+            null, horizontal);
 
     /// <summary>Finds the oldest impulse of the cluster whose reading interval the arc's takeoff falls in.</summary>
     private FlightLaunch? FromCluster(Arc arc, double horizontal)
@@ -342,6 +442,9 @@ internal sealed class DashJumpDetector(double gravity)
 
     /// <summary>An impulse reading and the reading before it, which bracket a possible takeoff.</summary>
     private readonly record struct Candidate(double Before, Vector3D BeforePosition, double Impulse);
+
+    /// <summary>A possible dash-jump takeoff and the lowest vertical launch speed, in u/s, its climb allows.</summary>
+    private readonly record struct FastClimb(FlightLaunch Takeoff, double MinLaunchSpeed);
 
     /// <summary>A point on the current flight's arc: time, height and vertical speed.</summary>
     private readonly record struct Arc(double Time, double Z, double Vz);
