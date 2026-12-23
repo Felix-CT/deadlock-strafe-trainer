@@ -106,6 +106,29 @@ stable local baseline. With no keys, fit a line to forward speed versus time and
 With A or D, report median speed projected toward that side. This estimates the cap **only** if
 side speed started below the cap and settled before the measurement interval.
 
+### Dash-jump check
+
+For fixed-view dash-jump trials, append `--dash-jumps`:
+
+```powershell
+dotnet run -c Release --file .\tools\Calibrate.cs -- ".\media\practice-example.session.jsonl" --dash-jumps
+```
+
+This replays the session through the same causal estimator and
+[dash-jump detector](architecture.md#dash-jump-detection) as the overlay, so each row is a launch as
+live coaching classified it: kind, takeoff interval, vertical launch speed, horizontal speed and the
+number of airborne readings with an active or uncertain boost. Unseen takeoffs and later
+reclassifications of the same flight get their own rows.
+
+A flight is a fixed-view trial when, from its first airborne reading with only A or D, the key and
+a view within 0.25 degrees last until at least 0.60 s after takeoff. For those, the report gives the
+peak estimated speed toward the held side, when it occurred and the unboosted and boosted caps at
+the horizontal speed **of that reading**. Drag lowers horizontal speed later in the jump, which raises
+the unboosted cap, so the later plateau (also shown, for 0.30-0.60 s) would understate the boost. The
+summary is the median ratio of peak side speed to unboosted cap for trials whose side key was held
+within 150 ms of takeoff. Peaks include estimate noise: ordinary jumps read about 1% above the cap.
+The "by" time is the first airborne reading with the key, so it cannot be earlier than about 90 ms.
+
 ## First numeric session: Violet
 
 Reported Street Brawl hotfix 2026-12-19, normal settings, no items or buffs. The run mixed jumps,
@@ -196,20 +219,45 @@ The separate budget windows support `A = 10 * C / 64`, including about 7.81 abov
 These are estimates from one high-speed session, not engine constants or independently timed
 pre-step labels. Coaching outside 200-430 u/s still says **estimated speed**.
 
-### Dash boost still unresolved
+### Dash-jump boost: Violet
 
-Five clear launches in the dash run followed about 635 u/s of travel and rose about 109 units.
-The first A-only or D-only input came roughly 0.20-0.38 s after takeoff and the camera turned.
-The first usable turn centers came 0.29-0.47 s after takeoff. The speed sweep found only three
-cap windows above 600 u/s, with 0.79 u/s MAE for the unboosted model. For example, at 26.53 s
-the estimated cap was 74.25 u/s at 650.3 horizontal u/s, close to the unboosted 72.46 rather
-than 94.20 with the reported ×1.3 multiplier. That does **not** rule out a shorter boost just after launch.
-The logs contain movement directions but no dash or jump button events. No boost is applied automatically.
+Five clear launches in the 2026-12-21 dash run followed about 635 u/s of travel and rose about 109
+units, but the camera turned. The first usable turn centers came 0.29-0.47 s after takeoff and
+matched the unboosted model: at 26.53 s the estimated cap was 74.25 u/s at 650.3 horizontal u/s,
+close to the unboosted 72.46 rather than 94.20. That is consistent with a boost that has already ended.
 
-For an optional follow-up, dash straight ahead, release W at takeoff and immediately hold **only A**
-until landing, without moving the mouse. Repeat with D. Aim for three clear trials per side, then
-repeat with ordinary jumps. Pause between attempts, avoid walls and extra jumps, and note the order.
-One numeric recording is enough. A fixed view separates the lateral speed plateau from yaw timing.
+A fixed-view run on 2026-12-22 (90.31 s, 18,604 readings, 904 missing indices) then followed the
+protocol below: six dash-jumps and eight ordinary jumps, each holding only A or D without moving the
+mouse. The [dash-jump check](#dash-jump-check) gives:
+
+| Launch | Trials (side key by 150 ms) | `v₀` (u/s) | Takeoff XY (u/s) | Peak side speed / unboosted cap |
+| --- | ---: | ---: | ---: | --- |
+| Dash-jump | 6 (5) | 419.2-423.8 | 688.1-695.3 | median 1.308 (1.277-1.327) |
+| Ordinary | 8 (7) | 293.5-295.1 | 366.6-368.2 | median 1.007 (1.002-1.013) |
+
+Six further ordinary rows had unseen takeoffs and no fixed-view trial.
+The dash-jumps peaked at 89.3-90.0 u/s toward the held key, against an unboosted cap of 67.8-70.2 u/s
+and a boosted cap of 88.1-91.2 u/s at the same horizontal speed. The trial with the key first seen
+150 ms after takeoff peaked at only 83.4 u/s, which suggests the boost ends roughly 0.25-0.30 s after
+takeoff. The rise also looked about 30% faster, so the trainer scales the acceleration budget with
+the cap. These are estimates from one hero and session, not engine constants; no convar for the
+boost was found. All six launches were detected as dash-jumps with the boost active from the first
+airborne reading.
+
+Detection on the other sessions (Violet):
+
+| Session | Result |
+| --- | --- |
+| 2026-12-22 22:24 (after removing a truncated final line) | 7 of 7 dash-jumps detected. One flight was confirmed 0.39 s after takeoff, too late for a boost |
+| 2026-12-21 dash run | 5 dash-jumps at `v₀` 419-421 u/s; frequent launches near 520 u/s stayed ordinary |
+| 2026-12-21 vent launches | No dash-jumps; 6 flights with unseen takeoffs were uncertain (178 airborne readings) |
+| 2026-12-20 double jumps and other runs | All ordinary |
+
+For a repeat on another hero or patch, dash straight ahead, release W at takeoff and immediately
+hold **only A** until landing, without moving the mouse. Repeat with D. Aim for three clear trials per
+side, then repeat with ordinary jumps. Pause between attempts, avoid walls and extra jumps, and note
+the order. One numeric recording is enough. A fixed view separates the lateral speed plateau from yaw
+timing.
 
 ## Optional controlled runs for fitting constants
 

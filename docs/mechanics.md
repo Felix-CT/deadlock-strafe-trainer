@@ -186,7 +186,7 @@ from ~10° at 450 u/s to ~3° at 900 u/s, which sets the accuracy the telemetry 
 | Air drag | `citadel_air_drag_min 0.2` | Unknown form | Slows add drag (`citadel_slow_air_drag_penalty_scale 0.5`); default profile drag is 0 |
 | Gravity | 800 u/s² | Convar dump | `sv_gravity 800` |
 | Celeste | ×1.44 air control, ×1.10 air accel, ×0.75 gravity | Community | deadlock.wiki |
-| Dash-jump | ×1.3 air control, temporary | Not enabled | [Later turns do not resolve the first part of the jump](calibration.md#dash-boost-still-unresolved) |
+| Dash-jump | ×1.3 air control and acceleration, about 0.25 s after takeoff | Provisional, applied when detected | [Six fixed-view Violet trials](calibration.md#dash-jump-boost-violet) |
 
 The [Violet measurements](calibration.md#controlled-follow-up-violet) suggest a materially different
 optimum: at 370 u/s with cap 80, `A = 12.5` predicts 79.49° instead of 84.86° for `A = 46.875`.
@@ -263,6 +263,29 @@ The free-air model does not cover:
 
 The trainer withholds feedback on the ground, while sliding and during an impulse. After a jump,
 double jump or dash it waits for 90 ms of readings that fit a gravity arc, then grades the rest of
-the arc with the free-air model, rising or falling. That model ignores the reported temporary dash
-air-control boost and any drag, so feedback right after a dash is less certain. Constants change
+the arc with the free-air model, rising or falling. That model ignores drag. Constants change
 with game patches, so profiles record the game build and must be re-checked after updates.
+
+### Dash-jump boost
+
+A dash-jump temporarily raises air control. Six fixed-view Violet trials fit both the cap and the
+acceleration budget scaled by `b = 1.3` for about 0.25-0.30 s after takeoff
+([evidence](calibration.md#dash-jump-boost-violet)). Since the budget scales with the cap, a larger
+cap moves the lockout edge `θ_lock = acos(bC / v)` to a **smaller** angle and the optimum
+`acos((bC − bA) / v)` with it.
+At 690 u/s the lockout edge drops from 84.47° to 82.80° and the optimum from 85.34° to 83.93°, so a turn
+that would lock out without the boost can be in the sweet spot with it.
+
+The trainer identifies the launch from the gravity arc. With gravity `g`, a confirmed reading of
+height `z` and vertical velocity `v_z` at time `τ`, and the height `z₀` of the last reading before the
+takeoff impulse, energy conservation gives the vertical launch speed and the arc extrapolates back to
+the takeoff time:
+
+```text
+v₀ = sqrt(v_z² + 2g(z - z₀))
+t₀ = τ - (v₀ - v_z) / g
+```
+
+Violet dash-jumps launched at `v₀` ≈ 401-424 u/s with 688-701 u/s horizontal speed; ordinary and
+double jumps at 264-299 u/s and vents mostly above 500 u/s. Detection thresholds and their
+limitations are in [the architecture notes](architecture.md#dash-jump-detection).

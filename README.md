@@ -99,7 +99,17 @@ Feedback is not limited to jumps from the ground. Once 90 ms of readings fit a g
 trainer can grade steady A-only or D-only turns above the air-control cap. This includes falling
 from a ledge and the arc after a double jump or dash. Turns outside the original
 200-430 u/s control range still say **estimated speed**. Ramps, lifts and the push of a dash itself
-stay ungraded. The trainer does not assume a temporary dash-jump boost.
+stay ungraded.
+
+**Dash-jumps are detected automatically.** A dash-jump gives a brief air-control boost (measured at
+about ×1.3 cap and acceleration for roughly 0.25 s after takeoff). The trainer recognizes the
+takeoff from its launch speed and horizontal speed, then grades and draws the zones with the boosted
+model while the boost certainly applies; the details then say **dash boost**. Because flight is
+confirmed about 90 ms after takeoff, only around 0.15 s of each jump is graded this way. When it
+cannot tell whether a boost still applies (an unseen takeoff, a second launch soon after, or the
+end of the boost window), it grades only turns both models agree on and otherwise shows
+**Dash boost timing uncertain**. The thresholds come from Violet; see
+[the calibration notes](docs/calibration.md#dash-jump-boost-violet).
 
 The live overlay turns a live cue into a held one 50 ms after the last accepted HUD reading and hides
 after 250 ms, when capture fails or when Deadlock is not focused. It uses the Default profile at a

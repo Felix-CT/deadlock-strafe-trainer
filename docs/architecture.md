@@ -83,6 +83,42 @@ only after a fresh 90 ms that fits a gravity arc, rising or falling. A falling s
 therefore qualifies, while a ramp, a lift or the push of a dash does not. The states are inferences,
 not game flags.
 
+### Dash-jump detection
+
+[DashJumpDetector](../src/StrafeTrainer.Core/Telemetry/DashJumpDetector.cs) runs inside the estimator
+after the classifier and decides whether the [dash-jump boost](mechanics.md#dash-jump-boost) applies.
+Ground detection rarely succeeds during a 635 u/s dash, so it keys off impulses instead. Each impulse
+reading remembers the reading before it; impulses within 50 ms form one cluster, kept for up to 1 s.
+When flight is confirmed, the gravity arc at the confirmed reading (15 ms old) is extrapolated back
+with [energy conservation](mechanics.md#dash-jump-boost). The oldest impulse whose reading interval,
+widened by 15 ms, contains the extrapolated takeoff is the launch. Its takeoff interval spans that
+reading interval and the extrapolated time, padded by 5 ms.
+
+| Launch | Vertical launch speed `v₀` (±10 u/s allowance) | Horizontal speed |
+| --- | --- | --- |
+| **Dash-jump** | Whole allowance within 370-460 u/s | 600-800 u/s |
+| **Ordinary** | Whole allowance below 340 or above 490 u/s | or outside 520-880 u/s |
+| **Uncertain** | Anything else | |
+
+A flight whose takeoff was not seen, after a capture gap or a start mid-air, keeps the previous
+launch if that arc still predicts the reading (within 3 units and 30 u/s, at most 1 s later).
+Otherwise it is uncertain if a dash-jump launching at 370-460 u/s could have produced the current
+arc within the boost window, and ordinary if not. A non-dash launch while an earlier boost may still
+apply, such as a double jump, gives an uncertain launch over the earlier takeoff interval, because
+whether it ends the boost is unknown. A capture gap or yaw flick interrupts history without
+forgetting the flight; `Reset` forgets it.
+
+[FlightLaunch.BoostAt](../src/StrafeTrainer.Core/Telemetry/FlightLaunch.cs) evaluates each graded
+step at its estimated time, widened by the timing allowance. The boost is **Active** only for a
+dash-jump when every possible elapsed time since takeoff lies within 0-0.25 s, **None** for an
+ordinary launch or once at least 0.30 s have certainly passed, and **Uncertain** otherwise. Each
+airborne estimate carries the launch and the status of its graded step.
+
+Limitations: the thresholds come from Violet sessions only. Heroes with different gravity, such as
+Celeste, may launch outside the bands. The exact duration and acceleration multiplier, slide jumps,
+air dashes and whether a double jump ends the boost are unverified. The first airborne reading
+arrives about 90 ms after takeoff, so only around 0.15 s per dash-jump is graded with the boost.
+
 ### Pairing yaw with pre-step movement
 
 For interpolated simulator samples with a known yaw lead, pair yaw with vector velocity **one
@@ -119,6 +155,13 @@ is only about 0.50 degrees. Confirmation removes the extra clearance, never the 
 allowance. A boundary overlap, discontinuity, reversal or other loss of evidence clears the grade.
 Efficiency is `clamp(predicted gain / best modeled gain, 0, 1)` for that frame, **not** measured
 net acceleration or a percentage of the jump. A sweet-spot cue need not mean maximum efficiency.
+
+The [dash-jump boost](#dash-jump-detection) selects the model. **None** uses the profile, **Active**
+uses the profile with cap and acceleration scaled by 1.3, and **Uncertain** uses both. With both,
+the zones, the confirmation clearance and the cap check must agree under each model, and efficiency
+is the lower of the two; otherwise the reason is `DashBoostUncertain` ("Dash boost timing uncertain").
+`StrafeAssessor.ModelFor` gives the overlay the same model for its zone edges: boosted when Active,
+unboosted otherwise. Graded cues during an active boost add "dash boost" to their detail.
 
 On opening a recording, [the review window](../src/StrafeTrainer.Windows/MainWindow.xaml.cs) runs
 one fresh [OverlayPipeline](../src/StrafeTrainer.Core/Overlay/OverlayPipeline.cs) in capture order
