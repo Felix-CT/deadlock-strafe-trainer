@@ -122,7 +122,10 @@ Double jumps are not always visible as impulses, so more checks feed the same ru
 - **Bent before flight.** If the readings still fail the arc test a full 90 ms window after the last
   impulse, an unseen launch bent the arc before flight was confirmed. A double jump about 0.09 s
   after a dash-jump does this without an impulse, and the energy from the dash takeoff can still say
-  dash-jump (about 380 u/s). The bend counts as an ordinary launch after the cluster.
+  dash-jump (about 380 u/s). The bend counts as an ordinary launch after the cluster. A double jump
+  52-72 ms after the dash that falls between readings can instead bend the arc so it extrapolates just
+  outside the dash's reading interval, so the climb up to the first bent reading is also checked as
+  for a replaced cluster (below).
 - **Fast climb within a cluster.** When a later impulse joins a cluster, the climb from each earlier
   impulse's pre-impulse reading to the reading just before the new impulse gives that takeoff's
   launch speed, `v₀ = Δz/Δt + gΔt/2`, over its reading interval. Climbs shorter than 10 ms after the

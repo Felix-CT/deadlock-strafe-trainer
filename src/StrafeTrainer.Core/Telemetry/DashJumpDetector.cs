@@ -34,7 +34,9 @@ namespace StrafeTrainer.Core.Telemetry;
 /// something bent it, so a possible boost becomes uncertain even if the old arc still predicts the readings
 /// when flight resumes. The same holds before flight is confirmed: readings that fail the arc test a full
 /// classifier window after the last impulse were bent by an unseen launch, such as a double jump 0.09 s
-/// after a dash-jump that the energy from the dash takeoff would otherwise still call a dash-jump. Within
+/// after a dash-jump that the energy from the dash takeoff would otherwise still call a dash-jump. The
+/// bent arc may also miss the cluster altogether, so the climb up to the first bent reading is checked
+/// like a replaced cluster's. Within
 /// a cluster, the climb from one impulse to the reading before the next gives that takeoff's launch speed;
 /// a dash-like climb that the final arc can't match was slowed by a later launch, such as a double jump
 /// 20 ms after a dash-jump that leaves an ordinary-looking arc. When a new impulse cluster replaces one
@@ -119,7 +121,7 @@ internal sealed class DashJumpDetector(double gravity)
     private bool _clusterBent;
     // A takeoff in the pending cluster that climbed faster than an ordinary jump before a later impulse.
     private FastClimb? _fastClimb;
-    // A replaced cluster that could have been a dash-jump takeoff.
+    // A replaced or bent cluster that could have been a dash-jump takeoff.
     private FlightLaunch? _unresolved;
 
     /// <summary>The current flight's launch, or null before flight is confirmed and after landing.</summary>
@@ -156,10 +158,12 @@ internal sealed class DashJumpDetector(double gravity)
         }
 
         // A full window after the last impulse is enough to confirm a clean arc, so a rejection means a bend.
-        if (_candidates.Count != 0 && state == MovementState.NoData
+        // The bent arc may no longer extrapolate back to the cluster, so check the climb up to the bend now.
+        if (!_clusterBent && _candidates.Count != 0 && state == MovementState.NoData
             && history.Duration >= MovementStateClassifier.WindowSeconds)
         {
             _clusterBent = true;
+            _unresolved = PossibleDash(history[0]) ?? _unresolved;
         }
 
         switch (state)
@@ -208,8 +212,9 @@ internal sealed class DashJumpDetector(double gravity)
     }
 
     /// <summary>
-    /// Whether the cluster being replaced could have been a dash-jump takeoff, judged by the climb to
-    /// <paramref name="end"/>, the last reading before the new cluster.
+    /// Whether the pending cluster could have been a dash-jump takeoff, judged by the climb to
+    /// <paramref name="end"/>: the last reading before a new cluster replaces it, or the first reading
+    /// that shows its arc was bent.
     /// </summary>
     private FlightLaunch? PossibleDash(MovementSample end)
     {

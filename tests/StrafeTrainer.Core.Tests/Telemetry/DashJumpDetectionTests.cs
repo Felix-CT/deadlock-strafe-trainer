@@ -105,6 +105,25 @@ public sealed class DashJumpDetectionTests
         Assert.Equal(new[] { DashBoost.Uncertain, DashBoost.None }, Phases(after));
     }
 
+    [Theory]
+    [InlineData(401, 0.2013, 0.057, 690)]
+    [InlineData(401, 0.2005, 0.052, 740)]
+    [InlineData(413, 0.2013, 0.067, 690)]
+    [InlineData(413, 0.2037, 0.064, 690)]
+    public void ABendThatHidesTheDashTakeoffStillKeepsItsBoostWindow(double dash, double takeoff, double delay,
+        double horizontal)
+    {
+        // A 264 u/s double jump between two readings raises no impulse, and the bent arc extrapolates to
+        // just outside the dash's reading interval, so only the climb up to the bend shows the takeoff.
+        var flight = Airborne(Frames(0.9, 635, new Launch(takeoff, dash, 690),
+            new Launch(takeoff + delay, 264, horizontal)));
+        Assert.NotEmpty(flight);
+        Assert.All(flight, m => Assert.Equal(LaunchKind.Uncertain, m.Launch!.Value.Kind));
+        Assert.All(flight.Where(m => GradedStep(m) - takeoff < HeroProfiles.DashJumpBoostMaxSeconds),
+            m => Assert.Equal(DashBoost.Uncertain, m.DashBoost));
+        Assert.Equal(new[] { DashBoost.Uncertain, DashBoost.None }, Phases(flight));
+    }
+
     [Fact]
     public void ACaptureGapKeepsTheFlightOnlyWhileItsArcStillFits()
     {
