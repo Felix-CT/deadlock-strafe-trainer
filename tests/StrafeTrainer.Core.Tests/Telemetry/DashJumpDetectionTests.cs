@@ -20,10 +20,9 @@ public sealed class DashJumpDetectionTests
         Assert.InRange(launch.LatestTakeoff - launch.EarliestTakeoff, 0, 0.02);
 
         Assert.Equal(new[] { DashBoost.Active, DashBoost.Uncertain, DashBoost.None }, Phases(flight));
-        // Practice estimates grade the step 25 ms before the reading.
         Assert.All(flight.Where(m => m.DashBoost == DashBoost.Active),
-            m => Assert.True(m.Time - 0.025 - Takeoff <= HeroProfiles.DashJumpBoostSeconds));
-        Assert.All(flight.Where(m => m.Time - 0.025 - Takeoff >= HeroProfiles.DashJumpBoostMaxSeconds + 0.03),
+            m => Assert.True(GradedStep(m) - Takeoff <= HeroProfiles.DashJumpBoostSeconds));
+        Assert.All(flight.Where(m => GradedStep(m) - Takeoff >= HeroProfiles.DashJumpBoostMaxSeconds + 0.03),
             m => Assert.Equal(DashBoost.None, m.DashBoost));
     }
 
@@ -56,6 +55,39 @@ public sealed class DashJumpDetectionTests
         Assert.Equal((dash.EarliestTakeoff, dash.LatestTakeoff),
             (after[0].Launch!.Value.EarliestTakeoff, after[0].Launch!.Value.LatestTakeoff));
         Assert.Equal(new[] { DashBoost.Uncertain, DashBoost.None }, Phases(after));
+    }
+
+    [Theory]
+    [InlineData(0.09)]
+    [InlineData(0.10)]
+    [InlineData(0.12)]
+    public void ADoubleJumpThatOnlyBendsTheArcStillEndsTheActiveBoost(double delay)
+    {
+        // A double jump resets vz to the ordinary 299 u/s, which here is within 45 u/s of the dash arc, too
+        // little for an impulse. The classifier only loses the arc for a few readings.
+        var second = Takeoff + delay;
+        var all = Airborne(Frames(0.9, 635, DashJump, new Launch(second, 299, 690)));
+        Assert.Contains(all, m => GradedStep(m) < second && m.DashBoost == DashBoost.Active);
+
+        var after = all.Where(m => GradedStep(m) > second).ToArray();
+        Assert.NotEmpty(after);
+        Assert.DoesNotContain(after, m => m.DashBoost == DashBoost.Active);
+        Assert.Equal(new[] { DashBoost.Uncertain, DashBoost.None }, Phases(after));
+    }
+
+    [Theory]
+    [InlineData(0.01, 690)]
+    [InlineData(0.02, 690)]
+    [InlineData(0.04, 690)]
+    [InlineData(0.07, 690)]
+    // Turning the horizontal speed makes this one an impulse in a cluster of its own.
+    [InlineData(0.08, 600)]
+    public void ADoubleJumpBeforeFlightIsConfirmedLeavesTheBoostUncertain(double delay, double horizontal)
+    {
+        var flight = Airborne(Frames(0.9, 635, DashJump, new Launch(Takeoff + delay, 299, horizontal)));
+        Assert.NotEmpty(flight);
+        Assert.All(flight, m => Assert.Equal(LaunchKind.Uncertain, m.Launch!.Value.Kind));
+        Assert.Equal(new[] { DashBoost.Uncertain, DashBoost.None }, Phases(flight));
     }
 
     [Fact]
@@ -106,6 +138,9 @@ public sealed class DashJumpDetectionTests
         var estimator = new MotionEstimator(HeroProfiles.Violet);
         return frames.Select(estimator.Update).Where(m => m.Launch is not null).ToArray();
     }
+
+    /// <summary>Practice estimates grade the step 25 ms before the reading.</summary>
+    private static double GradedStep(MotionEstimate estimate) => estimate.Time - 0.025;
 
     /// <summary>Boost states in order with consecutive repeats removed.</summary>
     private static DashBoost[] Phases(IEnumerable<MotionEstimate> estimates) =>

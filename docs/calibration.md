@@ -249,8 +249,8 @@ Detection on the other sessions (Violet):
 | Session | Result |
 | --- | --- |
 | 2026-12-22 22:24 (after removing a truncated final line) | 7 of 7 dash-jumps detected. One flight was confirmed 0.39 s after takeoff, too late for a boost |
-| 2026-12-21 dash run | 5 dash-jumps at `v₀` 419-421 u/s; frequent launches near 520 u/s stayed ordinary |
-| 2026-12-21 vent launches | No dash-jumps; 6 flights with unseen takeoffs were uncertain (178 airborne readings) |
+| 2026-12-21 dash run | 5 dash-jumps at `v₀` 419-421 u/s; frequent launches near 520 u/s stayed ordinary. One 322 u/s launch at 549 u/s horizontal is uncertain |
+| 2026-12-21 vent launches | No dash-jumps. 6 flights with unseen takeoffs and one launch after a replaced cluster whose climb fit a dash-jump were uncertain (190 airborne readings) |
 | 2026-12-20 double jumps and other runs | All ordinary |
 
 For a repeat on another hero or patch, dash straight ahead, release W at takeoff and immediately

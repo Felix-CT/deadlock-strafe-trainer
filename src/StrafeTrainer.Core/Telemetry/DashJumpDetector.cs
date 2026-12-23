@@ -1,3 +1,4 @@
+using StrafeTrainer.Core.Geometry;
 using StrafeTrainer.Core.Physics;
 
 namespace StrafeTrainer.Core.Telemetry;
@@ -16,16 +17,26 @@ namespace StrafeTrainer.Core.Telemetry;
 /// v0² = vz² + 2g(z − z_before).
 /// </para>
 /// <para>
-/// Violet trials put dash-jumps at v0 401-422 u/s and 688-701 u/s horizontal, ordinary and double jumps at
-/// 264-299 u/s and vents mostly above 500 u/s. A launch is a dash-jump only when its whole v0 allowance
+/// Violet trials put dash-jumps at v0 401-424 u/s and 688-701 u/s horizontal, ordinary and double jumps at
+/// 264-303 u/s and vents mostly above 500 u/s. A launch is a dash-jump only when its whole v0 allowance
 /// and its horizontal speed fall in the dash bands, ordinary only when either is clearly outside them,
-/// and uncertain in between.
+/// and uncertain in between. The gap matters: a double jump one or two ticks after a dash-jump replaces
+/// the arc before flight is confirmed, and the energy from the dash takeoff then gives 305-335 u/s.
 /// </para>
 /// <para>
 /// A flight whose start was not seen (after a capture gap or mid-air start) keeps the previous flight
 /// when that flight's arc still predicts the readings. Otherwise it is uncertain if a dash-jump could
 /// have produced the arc within the boost window, and ordinary if not. A second launch inside a possible
 /// boost window, such as a double jump, makes the boost uncertain because whether it ends the boost is unknown.
+/// </para>
+/// <para>
+/// Two cases keep that rule honest. When the classifier loses a flight's arc without a capture gap,
+/// something bent it, so a possible boost becomes uncertain even if the old arc still predicts the readings
+/// when flight resumes. When a
+/// new impulse cluster replaces one that never reached confirmed flight, the climb from the old cluster to
+/// the reading before the new one gives that takeoff's launch speed; a possible dash-jump there counts as
+/// an earlier launch. A double jump that leaves the vertical speed within the classifier's noise, near
+/// 0.14 s after a dash-jump, leaves no trace in the readings and can't be detected.
 /// </para>
 /// </remarks>
 /// <param name="gravity">Effective gravity in units per second squared.</param>
@@ -38,7 +49,7 @@ internal sealed class DashJumpDetector(double gravity)
     internal const double MaxDashLaunchSpeed = 460;
 
     /// <summary>A launch whose v0 allowance lies entirely below this is ordinary.</summary>
-    internal const double OrdinaryBelowLaunchSpeed = 340;
+    internal const double OrdinaryBelowLaunchSpeed = 315;
 
     /// <summary>A launch whose v0 allowance lies entirely above this is ordinary, such as a vent.</summary>
     internal const double OrdinaryAboveLaunchSpeed = 490;
@@ -89,6 +100,10 @@ internal sealed class DashJumpDetector(double gravity)
     private FlightLaunch? _flight;
     private Arc? _arc;
     private bool _continuous;
+    // The classifier lost the current flight's arc between continuous readings.
+    private bool _arcBroken;
+    // A replaced cluster that could have been a dash-jump takeoff.
+    private FlightLaunch? _unresolved;
 
     /// <summary>The current flight's launch, or null before flight is confirmed and after landing.</summary>
     internal FlightLaunch? Flight => _flight;
@@ -100,6 +115,8 @@ internal sealed class DashJumpDetector(double gravity)
         _flight = null;
         _arc = null;
         _continuous = false;
+        _arcBroken = false;
+        _unresolved = null;
     }
 
     /// <summary>
@@ -114,6 +131,11 @@ internal sealed class DashJumpDetector(double gravity)
     /// <param name="history">The history, already updated by the classifier.</param>
     internal void Observe(MovementSample? previous, MovementState state, MotionHistory history)
     {
+        if (_continuous && _flight is not null && state is not (MovementState.Airborne or MovementState.GroundedOrSliding))
+        {
+            _arcBroken = true;
+        }
+
         switch (state)
         {
             case MovementState.Impulse when previous is not null:
@@ -136,6 +158,7 @@ internal sealed class DashJumpDetector(double gravity)
         _continuous = false;
         if (_candidates.Count != 0 && !(time - _lastImpulse <= ClusterSeconds))
         {
+            _unresolved = PossibleDash(previous) ?? _unresolved;
             _candidates.Clear();
         }
 
@@ -144,8 +167,41 @@ internal sealed class DashJumpDetector(double gravity)
             _candidates.RemoveAt(0);
         }
 
-        _candidates.Add(new Candidate(previous.Timestamp, previous.Position.Z, time));
+        _candidates.Add(new Candidate(previous.Timestamp, previous.Position, time));
         _lastImpulse = time;
+    }
+
+    /// <summary>
+    /// Whether the cluster being replaced could have been a dash-jump takeoff, judged by the climb to
+    /// <paramref name="end"/>, the last reading before the new cluster. A takeoff from the ground at time
+    /// t_L reaches height Δz after Δt = t_end − t_L only if v0 = Δz/Δt + gΔt/2.
+    /// </summary>
+    private FlightLaunch? PossibleDash(MovementSample end)
+    {
+        foreach (var candidate in _candidates)
+        {
+            var span = end.Timestamp - candidate.Before;
+            var latest = end.Timestamp - candidate.Impulse;
+            if (!(latest > 0))
+            {
+                continue;
+            }
+
+            var rise = end.Position.Z - candidate.BeforePosition.Z;
+            var horizontal = (end.Position - candidate.BeforePosition).Horizontal.Length / span;
+            var fromBefore = rise / span + gravity * span / 2;
+            var fromImpulse = rise / latest + gravity * latest / 2;
+            var low = Math.Min(fromBefore, fromImpulse) - LaunchSpeedError;
+            var high = Math.Max(fromBefore, fromImpulse) + LaunchSpeedError;
+            if (high >= OrdinaryBelowLaunchSpeed && low <= OrdinaryAboveLaunchSpeed
+                && horizontal is >= MinPossibleHorizontalSpeed and <= MaxPossibleHorizontalSpeed)
+            {
+                return new FlightLaunch(LaunchKind.Uncertain, candidate.Before - TakeoffPaddingSeconds,
+                    candidate.Impulse + TakeoffPaddingSeconds, null, horizontal);
+            }
+        }
+
+        return null;
     }
 
     private void OnAirborne(MotionHistory history)
@@ -166,10 +222,22 @@ internal sealed class DashJumpDetector(double gravity)
         if (_flight is null || (!_continuous && !(_arc is { } last && Predicts(last, arc))))
         {
             var launch = (_candidates.Count != 0 ? FromCluster(arc, horizontal) : null) ?? Unseen(arc, horizontal);
-            _flight = Inherit(_flight, launch, arc.Time);
+            _flight = Inherit(_flight, Inherit(_unresolved, launch, arc.Time), arc.Time);
+        }
+        else if (_arcBroken && _flight is { Kind: not LaunchKind.Ordinary } old && _arc is { } before)
+        {
+            // The old arc still fits, but something bent it in between, such as a double jump whose 299 u/s
+            // nearly matched the arc's own vertical speed. Treat that as an ordinary launch since the last fit.
+            var bend = new FlightLaunch(LaunchKind.Ordinary, before.Time, arc.Time, null, horizontal);
+            if (Inherit(old, bend, arc.Time) is { Kind: LaunchKind.Uncertain } merged)
+            {
+                _flight = merged;
+            }
         }
 
         _candidates.Clear();
+        _unresolved = null;
+        _arcBroken = false;
         _arc = arc;
         _continuous = true;
     }
@@ -179,7 +247,7 @@ internal sealed class DashJumpDetector(double gravity)
     {
         foreach (var candidate in _candidates)
         {
-            var energy = arc.Vz * arc.Vz + 2 * gravity * (arc.Z - candidate.BeforeZ);
+            var energy = arc.Vz * arc.Vz + 2 * gravity * (arc.Z - candidate.BeforePosition.Z);
             if (energy < 0)
             {
                 continue;
@@ -273,7 +341,7 @@ internal sealed class DashJumpDetector(double gravity)
     }
 
     /// <summary>An impulse reading and the reading before it, which bracket a possible takeoff.</summary>
-    private readonly record struct Candidate(double Before, double BeforeZ, double Impulse);
+    private readonly record struct Candidate(double Before, Vector3D BeforePosition, double Impulse);
 
     /// <summary>A point on the current flight's arc: time, height and vertical speed.</summary>
     private readonly record struct Arc(double Time, double Z, double Vz);

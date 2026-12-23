@@ -106,8 +106,8 @@ about ×1.3 cap and acceleration for roughly 0.25 s after takeoff). The trainer 
 takeoff from its launch speed and horizontal speed, then grades and draws the zones with the boosted
 model while the boost certainly applies; the details then say **dash boost**. Because flight is
 confirmed about 90 ms after takeoff, only around 0.15 s of each jump is graded this way. When it
-cannot tell whether a boost still applies (an unseen takeoff, a second launch soon after, or the
-end of the boost window), it grades only turns both models agree on and otherwise shows
+cannot tell whether a boost still applies (an unseen takeoff, a double jump or other launch soon
+after, or the end of the boost window), it grades only turns both models agree on and otherwise shows
 **Dash boost timing uncertain**. The thresholds come from Violet; see
 [the calibration notes](docs/calibration.md#dash-jump-boost-violet).
 

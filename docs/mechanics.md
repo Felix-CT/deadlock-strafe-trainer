@@ -287,5 +287,5 @@ t₀ = τ - (v₀ - v_z) / g
 ```
 
 Violet dash-jumps launched at `v₀` ≈ 401-424 u/s with 688-701 u/s horizontal speed; ordinary and
-double jumps at 264-299 u/s and vents mostly above 500 u/s. Detection thresholds and their
+double jumps at 264-303 u/s and vents mostly above 500 u/s. Detection thresholds and their
 limitations are in [the architecture notes](architecture.md#dash-jump-detection).

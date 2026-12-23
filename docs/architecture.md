@@ -97,8 +97,12 @@ reading interval and the extrapolated time, padded by 5 ms.
 | Launch | Vertical launch speed `v₀` (±10 u/s allowance) | Horizontal speed |
 | --- | --- | --- |
 | **Dash-jump** | Whole allowance within 370-460 u/s | 600-800 u/s |
-| **Ordinary** | Whole allowance below 340 or above 490 u/s | or outside 520-880 u/s |
+| **Ordinary** | Whole allowance below 315 or above 490 u/s | or outside 520-880 u/s |
 | **Uncertain** | Anything else | |
+
+The ordinary bound sits just above the fastest ordinary jump seen at dash speeds (303 u/s). A double
+jump one or two ticks after a dash-jump replaces the arc before flight is confirmed; the energy from
+the dash takeoff then gives about 305-335 u/s, which this band leaves uncertain.
 
 A flight whose takeoff was not seen, after a capture gap or a start mid-air, keeps the previous
 launch if that arc still predicts the reading (within 3 units and 30 u/s, at most 1 s later).
@@ -107,6 +111,19 @@ arc within the boost window, and ordinary if not. A non-dash launch while an ear
 apply, such as a double jump, gives an uncertain launch over the earlier takeoff interval, because
 whether it ends the boost is unknown. A capture gap or yaw flick interrupts history without
 forgetting the flight; `Reset` forgets it.
+
+Double jumps are not always visible as impulses, so two more checks feed the same rule:
+
+- **Bent arc.** If the classifier loses a flight's arc (an impulse or unfit readings) without a
+  capture gap, something changed the motion. A double jump 0.09-0.13 s after a dash-jump shifts the
+  vertical speed by only 10-45 u/s, so the old arc may still predict the resumed readings. The flight
+  then counts as followed by an ordinary launch: a possible boost becomes uncertain, and an ordinary
+  flight stays ordinary.
+- **Replaced cluster.** If a new impulse cluster replaces one that never reached confirmed flight,
+  the climb from the old cluster's pre-impulse reading to the reading just before the new cluster
+  gives that takeoff's launch speed, `v₀ = Δz/Δt + gΔt/2`, over its reading interval. If that speed
+  and the mean horizontal speed are not clearly ordinary, the old cluster counts as an earlier
+  uncertain launch.
 
 [FlightLaunch.BoostAt](../src/StrafeTrainer.Core/Telemetry/FlightLaunch.cs) evaluates each graded
 step at its estimated time, widened by the timing allowance. The boost is **Active** only for a
@@ -118,6 +135,8 @@ Limitations: the thresholds come from Violet sessions only. Heroes with differen
 Celeste, may launch outside the bands. The exact duration and acceleration multiplier, slide jumps,
 air dashes and whether a double jump ends the boost are unverified. The first airborne reading
 arrives about 90 ms after takeoff, so only around 0.15 s per dash-jump is graded with the boost.
+Some double jumps leave no trace and keep an active boost. One about 0.14 s after a dash-jump sets
+the 299 u/s the arc already has. One within about 5 ms of the takeoff looks like an ordinary jump.
 
 ### Pairing yaw with pre-step movement
 
