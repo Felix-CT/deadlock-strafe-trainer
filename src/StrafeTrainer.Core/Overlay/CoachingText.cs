@@ -42,7 +42,18 @@ public readonly record struct CoachingText(string Headline, string Detail, Overl
         if (assessment.Zone is { } zone)
         {
             var cue = ForZone(zone);
-            return assessment.Estimated ? cue with { Detail = cue.Detail + " · estimated speed" } : cue;
+            var detail = cue.Detail;
+            if (assessment.Motion.DashBoost == DashBoost.Active)
+            {
+                detail += " · dash boost";
+            }
+
+            if (assessment.Estimated)
+            {
+                detail += " · estimated speed";
+            }
+
+            return cue with { Detail = detail };
         }
 
         var state = assessment.Motion.State;
@@ -57,6 +68,7 @@ public readonly record struct CoachingText(string Headline, string Detail, Overl
             StrafeFeedback.SideKeyRequired => "Requires left or right alone",
             StrafeFeedback.NotTurning => "No steady turn toward the held key",
             StrafeFeedback.UncertainAngle => "Angle or zone boundary uncertain",
+            StrafeFeedback.DashBoostUncertain => "Dash boost timing uncertain",
             StrafeFeedback.Settling => "Checking turn consistency",
             _ => throw new ArgumentException("A turn cue requires a confirmed zone.", nameof(assessment)),
         };

@@ -181,6 +181,46 @@ public sealed class StrafeAssessorTests
         Assert.All(afterStall[36..], row => Assert.Null(row.Zone));
     }
 
+    [Fact]
+    public void DashBoostGradesWithTheBoostedModelAndAnUncertainBoostNeedsBothModelsToAgree()
+    {
+        const double speed = 690;
+        var plain = new AirStrafeModel(HeroProfiles.Default).EdgesAt(speed);
+        var boosted = new StrafeAssessor(HeroProfiles.Default).ModelFor(DashBoost.Active).EdgesAt(speed);
+        Assert.True(plain.LockoutDegrees - boosted.LockoutDegrees > 1.5);
+
+        // A higher cap moves lockout to smaller angles, so this turn only clears it with the boost.
+        var between = Turn((plain.LockoutDegrees + boosted.LockoutDegrees) / 2) with { PreStepVelocity = new Vector2D(speed, 0) };
+        Assert.Equal(StrafeZone.Lockout, Grade(between, DashBoost.None).Zone);
+        Assert.Equal(StrafeZone.SweetSpot, Grade(between, DashBoost.Active).Zone);
+        var disputed = Grade(between, DashBoost.Uncertain);
+        Assert.Equal(StrafeFeedback.DashBoostUncertain, disputed.Feedback);
+        Assert.Null(disputed.Zone);
+
+        var shared = Turn((plain.LockoutDegrees + StrafeZoneEdges.PerpendicularDegrees) / 2)
+            with { PreStepVelocity = new Vector2D(speed, 0) };
+        var unboosted = Grade(shared, DashBoost.None).Efficiency!.Value;
+        var dash = Grade(shared, DashBoost.Active).Efficiency!.Value;
+        var either = Grade(shared, DashBoost.Uncertain);
+        Assert.Equal(StrafeZone.SweetSpot, either.Zone);
+        Assert.NotEqual(unboosted, dash, 3);
+        Assert.Equal(Math.Min(unboosted, dash), either.Efficiency!.Value, 9);
+
+        // Between the two caps only the unboosted model has a lockout to grade against.
+        var cap = HeroProfiles.Default.CapAt(100);
+        var slow = Turn(85) with { PreStepVelocity = new Vector2D(cap * 1.15, 0), SpeedError = 0.1 };
+        Assert.Equal(StrafeFeedback.NoLockout, new StrafeAssessor(HeroProfiles.Default).Update(slow with { DashBoost = DashBoost.Active }).Feedback);
+        Assert.Equal(StrafeFeedback.DashBoostUncertain,
+            new StrafeAssessor(HeroProfiles.Default).Update(slow with { DashBoost = DashBoost.Uncertain }).Feedback);
+    }
+
+    private static StrafeAssessment Grade(MotionEstimate motion, DashBoost boost)
+    {
+        var assessor = new StrafeAssessor(HeroProfiles.Default);
+        assessor.Update(motion with { DashBoost = boost });
+        return assessor.Update(motion with { DashBoost = boost, Time = 0.050 });
+    }
+
     private static MotionEstimate Turn(double angle) =>
         new(0, MovementState.Airborne, angle > 0 ? MovementKeys.Left : MovementKeys.Right,
             false, new Vector2D(370, 0), angle, 0.1, 0.5, Math.Sign(angle) * 90);

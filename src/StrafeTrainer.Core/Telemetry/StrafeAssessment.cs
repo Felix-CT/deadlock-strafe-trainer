@@ -27,6 +27,11 @@ public enum StrafeFeedback
     /// <summary>Timing, rounding or proximity to a boundary makes the zone uncertain.</summary>
     UncertainAngle,
 
+    /// <summary>
+    /// A dash-jump boost may or may not apply, and the boosted and unboosted models disagree about the zone.
+    /// </summary>
+    DashBoostUncertain,
+
     /// <summary>The candidate zone hasn't persisted long enough.</summary>
     Settling,
 

@@ -24,7 +24,6 @@ public sealed class OverlayPipeline
 
     private readonly MotionEstimator _estimator;
     private readonly StrafeAssessor _assessor;
-    private readonly AirStrafeModel _model;
     private readonly JumpReviewBuilder _reviews = new();
     private readonly NeutralReasonFilter _neutral = new();
     private JumpReview? _lastReview;
@@ -38,7 +37,6 @@ public sealed class OverlayPipeline
         Profile = profile;
         _estimator = new MotionEstimator(profile);
         _assessor = new StrafeAssessor(profile);
-        _model = new AirStrafeModel(profile);
     }
 
     /// <summary>The profile every stage uses.</summary>
@@ -88,7 +86,8 @@ public sealed class OverlayPipeline
     {
         var assessment = _assessor.Update(motion);
         var speed = motion.PreStepVelocity?.Length;
-        StrafeZoneEdges? edges = speed is >= 1 and var v && double.IsFinite(v) ? _model.EdgesAt(v) : null;
+        StrafeZoneEdges? edges = speed is >= 1 and var v && double.IsFinite(v)
+            ? _assessor.ModelFor(motion.DashBoost).EdgesAt(v) : null;
         var sample = new ReviewSample(sequence, motion.Time, motion.State, motion.Keys, motion.InputUncertain,
             viewYaw, speed, motion.ThetaDegrees, motion.AngleErrorDegrees, assessment.Feedback, assessment.Zone, edges);
         if (_reviews.Add(sample) is { } review)
