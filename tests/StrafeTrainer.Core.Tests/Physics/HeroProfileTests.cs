@@ -80,6 +80,11 @@ public class HeroProfileTests
         var boosted = HeroProfiles.Celeste.WithAirControlBoost(HeroProfiles.DashJumpAirControlBoost);
         Assert.Equal(80 * 1.44 * 1.3, boosted.CapAt(450), 1e-9);
         Assert.Equal(7.8125 * 1.10, new AirStrafeModel(boosted).Evaluate(900, 90).AddedSpeed, 1e-9);
+
+        // The dash-jump boost also raises the speed-scaled budget, not just the cap.
+        var dash = HeroProfiles.Celeste.WithAirMovementBoost(HeroProfiles.DashJumpAirControlBoost);
+        Assert.Equal(boosted.CapAt(450), dash.CapAt(450), 1e-9);
+        Assert.Equal(7.8125 * 1.10 * 1.3, new AirStrafeModel(dash).Evaluate(900, 90).AddedSpeed, 1e-9);
     }
 
     [Fact]

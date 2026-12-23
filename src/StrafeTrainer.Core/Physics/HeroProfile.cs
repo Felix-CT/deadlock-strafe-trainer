@@ -116,6 +116,19 @@ public sealed record HeroProfile
     public HeroProfile WithAirControlBoost(double factor) =>
         this with { AirControlMultiplier = AirControlMultiplier * factor };
 
+    /// <summary>
+    /// Returns a copy with both the air-control cap and the air acceleration multiplied, as for the
+    /// measured dash-jump boost (<see cref="HeroProfiles.DashJumpAirControlBoost"/>). In Source-style
+    /// movement acceleration scales with the capped wish speed, so a raised cap also raises the budget.
+    /// </summary>
+    /// <param name="factor">Multiplier applied to both <see cref="AirControlMultiplier"/> and <see cref="AirAccelerationMultiplier"/>.</param>
+    /// <returns>The boosted profile.</returns>
+    public HeroProfile WithAirMovementBoost(double factor) => this with
+    {
+        AirControlMultiplier = AirControlMultiplier * factor,
+        AirAccelerationMultiplier = AirAccelerationMultiplier * factor,
+    };
+
     /// <summary>Checks that every constant is finite and in range.</summary>
     /// <exception cref="InvalidDataException">A constant is missing or out of range.</exception>
     public void Validate()
