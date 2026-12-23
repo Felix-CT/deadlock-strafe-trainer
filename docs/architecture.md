@@ -124,17 +124,19 @@ Double jumps are not always visible as impulses, so more checks feed the same ru
   after a dash-jump does this without an impulse, and the energy from the dash takeoff can still say
   dash-jump (about 380 u/s). The bend counts as an ordinary launch after the cluster. A double jump
   52-72 ms after the dash that falls between readings can instead bend the arc so it extrapolates just
-  outside the dash's reading interval, so the climb up to the first bent reading is also checked as
-  for a replaced cluster (below).
+  outside the dash's reading interval, so the climb up to the first bent reading also gets the
+  fast-climb test (below).
 - **Fast climb within a cluster.** When a later impulse joins a cluster, the climb from each earlier
   impulse's pre-impulse reading to the reading just before the new impulse gives that takeoff's
   launch speed, `v₀ = Δz/Δt + gΔt/2`, over its reading interval. Climbs shorter than 10 ms after the
   impulse reading are skipped: capture timing made recorded ordinary jumps look as fast as 383 u/s
   over them, against at most 192 u/s over 10 ms or more. If the whole allowance lies in 315-490 u/s
   and the mean horizontal speed in 520-880 u/s, and the final arc launches slower than that climb,
-  a later launch slowed it. A double jump 20-35 ms after a dash-jump, for example, leaves an
-  ordinary-looking 264-300 u/s arc. The earlier takeoff then counts as an uncertain launch. A vent's
-  final arc launches at least as fast as its climb, so it stays ordinary.
+  a later launch slowed it. When the final arc can't be traced to an impulse, its launch speed comes
+  from energy relative to the climb's takeoff height. A double jump 20-35 ms after a dash-jump, for
+  example, leaves an ordinary-looking 264-300 u/s arc. The earlier takeoff then counts as an
+  uncertain launch. A vent only adds energy, so its final arc launches at least as fast as its climb
+  and it stays ordinary, even when the push outlasts the 90 ms window.
 - **Replaced cluster.** If a new impulse cluster replaces one that never reached confirmed flight,
   the same climb to the reading just before the new cluster is checked. If that speed and the mean
   horizontal speed are not clearly ordinary, the old cluster counts as an earlier uncertain launch.

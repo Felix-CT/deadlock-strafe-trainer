@@ -42,6 +42,32 @@ public sealed class DashJumpDetectionTests
         Assert.InRange(flight[0].Launch!.Value.LaunchSpeed!.Value, launchSpeed - 3, launchSpeed + 3);
     }
 
+    [Theory]
+    [InlineData(8000, 0.065)]
+    [InlineData(8000, 0.070)]
+    [InlineData(8000, 0.075)]
+    [InlineData(7000, 0.080)]
+    public void ASlowVentPushGetsNoBoost(double acceleration, double duration)
+    {
+        // A push longer than the classifier's window bends the arc while the climb so far still looks like
+        // a dash-jump's, but the arc after the push is faster than that climb.
+        var push = Enumerable.Range(1, (int)Math.Round(duration / 0.001))
+            .Select(k => new Launch(Takeoff + (k - 1) * 0.001, acceleration * k * 0.001, 700)).ToArray();
+        var flight = Airborne(Frames(0.9, 635, push));
+        Assert.NotEmpty(flight);
+        Assert.All(flight, m => Assert.Equal(DashBoost.None, m.DashBoost));
+    }
+
+    [Theory]
+    [InlineData(285, 0.052)]
+    [InlineData(303, 0.036)]
+    public void AnOrdinaryJumpAndADoubleJumpGetNoBoost(double jump, double delay)
+    {
+        var flight = Airborne(Frames(0.9, 635, new Launch(Takeoff, jump, 690), new Launch(Takeoff + delay, 264, 690)));
+        Assert.NotEmpty(flight);
+        Assert.All(flight, m => Assert.Equal(DashBoost.None, m.DashBoost));
+    }
+
     [Fact]
     public void ASecondLaunchInsideTheWindowLeavesTheBoostUncertain()
     {

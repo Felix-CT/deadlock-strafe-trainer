@@ -35,8 +35,8 @@ namespace StrafeTrainer.Core.Telemetry;
 /// when flight resumes. The same holds before flight is confirmed: readings that fail the arc test a full
 /// classifier window after the last impulse were bent by an unseen launch, such as a double jump 0.09 s
 /// after a dash-jump that the energy from the dash takeoff would otherwise still call a dash-jump. The
-/// bent arc may also miss the cluster altogether, so the climb up to the first bent reading is checked
-/// like a replaced cluster's. Within
+/// bent arc may also miss the cluster altogether, so the climb up to the first bent reading gets the
+/// same fast-climb test as a climb inside the cluster. Within
 /// a cluster, the climb from one impulse to the reading before the next gives that takeoff's launch speed;
 /// a dash-like climb that the final arc can't match was slowed by a later launch, such as a double jump
 /// 20 ms after a dash-jump that leaves an ordinary-looking arc. When a new impulse cluster replaces one
@@ -121,7 +121,7 @@ internal sealed class DashJumpDetector(double gravity)
     private bool _clusterBent;
     // A takeoff in the pending cluster that climbed faster than an ordinary jump before a later impulse.
     private FastClimb? _fastClimb;
-    // A replaced or bent cluster that could have been a dash-jump takeoff.
+    // A replaced cluster that could have been a dash-jump takeoff.
     private FlightLaunch? _unresolved;
 
     /// <summary>The current flight's launch, or null before flight is confirmed and after landing.</summary>
@@ -163,7 +163,7 @@ internal sealed class DashJumpDetector(double gravity)
             && history.Duration >= MovementStateClassifier.WindowSeconds)
         {
             _clusterBent = true;
-            _unresolved = PossibleDash(history[0]) ?? _unresolved;
+            _fastClimb ??= FastClimbTo(history[0]);
         }
 
         switch (state)
@@ -212,9 +212,8 @@ internal sealed class DashJumpDetector(double gravity)
     }
 
     /// <summary>
-    /// Whether the pending cluster could have been a dash-jump takeoff, judged by the climb to
-    /// <paramref name="end"/>: the last reading before a new cluster replaces it, or the first reading
-    /// that shows its arc was bent.
+    /// Whether the cluster being replaced could have been a dash-jump takeoff, judged by the climb to
+    /// <paramref name="end"/>, the last reading before the new cluster.
     /// </summary>
     private FlightLaunch? PossibleDash(MovementSample end)
     {
@@ -237,11 +236,11 @@ internal sealed class DashJumpDetector(double gravity)
     }
 
     /// <summary>
-    /// The oldest impulse of the current cluster whose climb to <paramref name="end"/>, the reading before a
-    /// later impulse of the same cluster, was certainly faster than an ordinary jump yet slow enough for a
-    /// dash-jump. Climbs shorter than <see cref="MinClimbSeconds"/> after the impulse are skipped: over them,
-    /// capture timing made recorded ordinary jumps look as fast as 383 u/s, against at most 192 u/s over
-    /// longer ones.
+    /// The oldest impulse of the current cluster whose climb to <paramref name="end"/> was certainly faster
+    /// than an ordinary jump yet slow enough for a dash-jump. The end is the reading before a later impulse
+    /// of the same cluster, or the first reading that shows the cluster's arc was bent. Climbs shorter than
+    /// <see cref="MinClimbSeconds"/> after the impulse are skipped: over them, capture timing made recorded
+    /// ordinary jumps look as fast as 383 u/s, against at most 192 u/s over longer ones.
     /// </summary>
     private FastClimb? FastClimbTo(MovementSample end)
     {
@@ -256,7 +255,7 @@ internal sealed class DashJumpDetector(double gravity)
             if (low is >= OrdinaryBelowLaunchSpeed and <= OrdinaryAboveLaunchSpeed
                 && horizontal is >= MinPossibleHorizontalSpeed and <= MaxPossibleHorizontalSpeed)
             {
-                return new FastClimb(Takeoff(candidate, horizontal), low);
+                return new FastClimb(Takeoff(candidate, horizontal), low, candidate.BeforePosition.Z);
             }
         }
 
@@ -318,21 +317,30 @@ internal sealed class DashJumpDetector(double gravity)
 
     /// <summary>
     /// The launch of a flight confirmed after the pending cluster, checked against what happened inside it.
-    /// A climb faster than the final arc's launch speed means a later impulse in the cluster slowed it, such
-    /// as a double jump soon after a dash-jump. A bent arc after the cluster means a launch without an impulse.
-    /// Either one counts as an ordinary launch after a possible dash-jump.
+    /// A climb faster than the final arc's launch speed means a later launch slowed it, such as a double jump
+    /// soon after a dash-jump. When the arc can't be traced to an impulse, its speed comes from energy
+    /// relative to the climb's takeoff height; a vent's push only adds energy, so it never looks slower. A
+    /// bent arc after the cluster means a launch without an impulse. Either one counts as an ordinary launch
+    /// after a possible dash-jump.
     /// </summary>
     private FlightLaunch FromPendingCluster(Arc arc, double horizontal)
     {
         var launch = FromCluster(arc, horizontal) ?? Unseen(arc, horizontal);
         if (_fastClimb is { } climb
-            && (launch.LaunchSpeed is not { } speed || speed + LaunchSpeedError < climb.MinLaunchSpeed))
+            && (launch.LaunchSpeed ?? LaunchSpeedFrom(arc, climb.BeforeZ)) + LaunchSpeedError < climb.MinLaunchSpeed)
         {
             launch = Inherit(climb.Takeoff, launch, arc.Time);
         }
 
         return _clusterBent ? Bend(launch, _lastImpulse, arc.Time, horizontal) : launch;
     }
+
+    /// <summary>
+    /// Vertical launch speed, in u/s, of a ballistic flight from height <paramref name="z0"/> through the arc
+    /// point, by energy conservation: v0² = vz² + 2g(z − z0). Zero if the arc can't come from that height.
+    /// </summary>
+    private double LaunchSpeedFrom(Arc arc, double z0) =>
+        Math.Sqrt(Math.Max(0, arc.Vz * arc.Vz + 2 * gravity * (arc.Z - z0)));
 
     /// <summary>
     /// A launch whose arc something bent between <paramref name="from"/> and <paramref name="now"/> without a
@@ -448,8 +456,8 @@ internal sealed class DashJumpDetector(double gravity)
     /// <summary>An impulse reading and the reading before it, which bracket a possible takeoff.</summary>
     private readonly record struct Candidate(double Before, Vector3D BeforePosition, double Impulse);
 
-    /// <summary>A possible dash-jump takeoff and the lowest vertical launch speed, in u/s, its climb allows.</summary>
-    private readonly record struct FastClimb(FlightLaunch Takeoff, double MinLaunchSpeed);
+    /// <summary>A possible dash-jump takeoff, the lowest vertical launch speed in u/s its climb allows, and its height.</summary>
+    private readonly record struct FastClimb(FlightLaunch Takeoff, double MinLaunchSpeed, double BeforeZ);
 
     /// <summary>A point on the current flight's arc: time, height and vertical speed.</summary>
     private readonly record struct Arc(double Time, double Z, double Vz);
