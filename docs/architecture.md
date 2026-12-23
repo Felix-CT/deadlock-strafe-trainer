@@ -153,9 +153,10 @@ air dashes and whether a double jump ends the boost are unverified. The first ai
 arrives about 90 ms after takeoff, so only around 0.15 s per dash-jump is graded with the boost.
 Some double jumps leave no trace. One about 0.14 s after a dash-jump sets the 299 u/s the arc
 already has, so the boost stays active. One within about 15 ms of the takeoff (one reading plus a
-10 ms climb) looks like an ordinary jump, so the flight is graded without the boost. One a reading or
-less before flight is confirmed shows only in later readings, so the first graded step keeps the
-boost; that step precedes the double jump, so the boost still applied to it.
+10 ms climb) looks like an ordinary jump, so the flight is graded without the boost. So can one 17-37
+ms after a dash-jump that launched slower than any recorded (380-395 u/s against 401-424 u/s). One a
+reading or less before flight is confirmed shows only in later readings, so the first graded step
+keeps the boost; that step precedes the double jump, so the boost still applied to it.
 
 ### Pairing yaw with pre-step movement
 
